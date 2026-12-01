@@ -1296,6 +1296,70 @@ f = [factory(50), factory(51), factory(52), factory(53), factory(54)]
 
 
 @pytest.mark.asyncio
+async def test_service_closures(hass, caplog):
+    """Test service function closures."""
+    notify_q = asyncio.Queue(0)
+    await setup_script(
+        hass,
+        notify_q,
+        None,
+        [dt(2020, 7, 1, 10, 59, 59, 999998), dt(2020, 7, 1, 11, 59, 59, 999998)],
+        """
+
+def factory(num):
+
+    @service(f"pyscript.closure_svc_{num}")
+    def closure_svc():
+        pyscript.done = ["closure", num]
+
+    return closure_svc
+
+class Thing:
+    def __init__(self, name):
+        self.name = name
+        self.service = self.make_service()
+
+    def make_service(self):
+
+        @service(f"pyscript.{self.name}_toggle")
+        def toggle():
+            pyscript.done = ["class", self.name]
+
+        return toggle
+
+    def stop(self):
+        self.service = None
+
+closures = [factory(1), factory(2)]
+things = [Thing("thing_a"), Thing("thing_b")]
+
+@service
+def drop_services():
+    closures.pop()
+    things[1].stop()
+    pyscript.done = "dropped"
+""",
+    )
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+
+    for num in (1, 2):
+        await hass.services.async_call("pyscript", f"closure_svc_{num}", {})
+        assert literal_eval(await wait_until_done(notify_q)) == ["closure", num]
+    for name in ("thing_a", "thing_b"):
+        await hass.services.async_call("pyscript", f"{name}_toggle", {})
+        assert literal_eval(await wait_until_done(notify_q)) == ["class", name]
+
+    await hass.services.async_call("pyscript", "drop_services", {})
+    assert await wait_until_done(notify_q) == "dropped"
+    await hass.async_block_till_done()
+    assert hass.services.has_service("pyscript", "closure_svc_1")
+    assert not hass.services.has_service("pyscript", "closure_svc_2")
+    assert hass.services.has_service("pyscript", "thing_a_toggle")
+    assert not hass.services.has_service("pyscript", "thing_b_toggle")
+
+
+@pytest.mark.asyncio
 async def test_state_trigger_check_now(hass, caplog):
     """Test state trigger."""
     notify_q = asyncio.Queue(0)
