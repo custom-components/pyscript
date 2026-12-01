@@ -476,3 +476,26 @@ def handler(payload):
 
     first_response = await asyncio.wait_for(first, timeout=1)
     assert first_response.status == 503
+
+
+@pytest.mark.asyncio
+async def test_webhook_handler_wait_until(pyscript, hass):
+    """task.wait_until(webhook_handler=...) returns the payload and answers the request right away."""
+    await pyscript.start("""
+@time_trigger("startup")
+def waiter():
+    res = task.wait_until(webhook_handler="wait_hook", timeout=30)
+    pyscript.done = [res["trigger_type"], res["payload"]]
+""")
+    for _ in range(100):
+        if "wait_hook" in hass.data.get(webhook.DOMAIN, {}):
+            break
+        await asyncio.sleep(0.01)
+
+    body = json_bytes({"value": 1})
+    request = _request(body=body, headers={"Content-Type": "application/json"})
+    # without an answer, this waits for the timeout and then returns 504
+    response = await asyncio.wait_for(webhook.async_handle_webhook(hass, "wait_hook", request), 1)
+    assert response.status == 200
+
+    await pyscript.wait_done(["webhook", {"value": 1}])

@@ -206,6 +206,10 @@ class WaitUntilDecoratorManager(DecoratorManager):
             return
         await self.stop()
         self._future.set_result(data)
+        if isinstance(data.trigger, CallResultHandlerDecorator):
+            # no function runs here to give a response, so answer a request (eg: from
+            # @sentence_trigger or @webhook_handler) right away, as if a function had returned None
+            await self.safe_await(data.trigger.handle_call_result(data, None))
 
     async def handle_exception(self, exc: Exception) -> None:
         """Propagate an evaluation exception to the waiting caller."""

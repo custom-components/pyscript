@@ -636,3 +636,28 @@ def voice_extra(extra, trigger_type):
 
     await agent_manager.triggers[0]["callback"](user_input, result)
     await pyscript.wait_done([42, "sentence"])
+
+
+@pytest.mark.asyncio
+async def test_sentence_trigger_wait_until(pyscript, agent_manager):
+    """task.wait_until(sentence_trigger=...) returns the slots and answers the sentence right away."""
+    await pyscript.start("""
+@time_trigger("startup")
+def waiter():
+    res = task.wait_until(sentence_trigger="turn on {name}", timeout=30)
+    pyscript.done = [res["trigger_type"], res["sentence"], res["name"]]
+""")
+    for _ in range(100):
+        if agent_manager.triggers:
+            break
+        await asyncio.sleep(0.01)
+    assert len(agent_manager.triggers) == 1
+
+    user_input = MockConversationInput(text="turn on lights")
+    result = MockRecognizeResult(entities={"name": MockEntity(text="lights", value="lights")})
+    # without an answer, this waits for the timeout and then logs a warning
+    response = await asyncio.wait_for(agent_manager.triggers[0]["callback"](user_input, result), 1)
+    assert response is None  # the default spoken response
+
+    await pyscript.wait_done(["sentence", "turn on lights", "lights"])
+    assert not agent_manager.triggers

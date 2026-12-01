@@ -1831,6 +1831,10 @@ It takes the following keyword arguments (all are optional):
   local webhooks.
 - ``webhook_methods={"POST", "PUT"}`` is used with ``webhook_trigger`` to specify allowed webhook
   request methods.
+- ``sentence_trigger=None`` and ``webhook_handler=None`` can be set just like the decorators. Since
+  no function runs to give a response, the sentence or request is answered as soon as it arrives,
+  as if a function had returned ``None``: the voice assistant says its default response, and the
+  webhook gets an empty ``200`` response.
 - ``timeout=None`` an overall timeout in seconds, which can be floating point.
 - ``state_check_now=True`` if set, ``task.wait_until()`` checks any ``state_trigger``
   immediately to see if it is already ``True``, and will return immediately if so. If
