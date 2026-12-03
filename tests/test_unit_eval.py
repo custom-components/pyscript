@@ -1217,21 +1217,38 @@ func_factory(test_func, "my_arg", kw=10)()
         """
 import threading
 
-# will run in the same thread, and return a different thread ident
+# will run in the same thread, and return the same thread ident
 @pyscript_compile()
 def func1():
     return threading.get_ident()
 
 # will run in a different thread, and return a different thread ident
-@pyscript_compile()
+@pyscript_executor()
 def func2():
     return threading.get_ident()
 
-[threading.get_ident() == func1(), threading.get_ident() != func2()]
+# defined inside a function or a method, will also run in a different thread
+def outer():
+    @pyscript_executor
+    def inner():
+        return threading.get_ident()
+    return inner()
 
-[True, True]
+class Worker:
+    def run(self):
+        @pyscript_executor
+        def inner():
+            return threading.get_ident()
+        return inner()
+
+[
+    threading.get_ident() == func1(),
+    threading.get_ident() != func2(),
+    threading.get_ident() != outer(),
+    threading.get_ident() != Worker().run(),
+]
 """,
-        [True, True],
+        [True, True, True, True],
     ],
     [
         """
