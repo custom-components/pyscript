@@ -129,7 +129,7 @@ def ast_eval_exec_factory(ast_ctx, mode):
         #
         if eval_globals is None and eval_ast.sym_table is not ast_ctx.sym_table:
             for var, value in eval_ast.sym_table.items():
-                if var in ast_ctx.global_sym_table and value is ast_ctx.global_sym_table[var]:
+                if var in ast_ctx.global_sym_table and value == ast_ctx.global_sym_table[var]:
                     continue
                 if var not in ast_ctx.sym_table and (
                     ast_ctx.curr_func is None or var not in ast_ctx.curr_func.local_names
