@@ -2645,12 +2645,35 @@ it doesn't faithfully mimic Python.  Here are some areas where pyscript differs 
   currently possible to have Python modules and packages call pyscript functions. The workaround is
   to move your callbacks from pyscript and make them native Python functions; see `Importing <#importing>`__,
   call a function with the ``@pyscript_compile`` decorator, or a lambda (which is also compiled).
-- Continuing that point, special methods (e.g., ``__eq__``) in a class created in `pyscript` will not work since
-  they are async functions and Python will not be able to call them. The two workarounds are to
-  use the ``@pyscript_compile`` decorator so the method is compiled to a native (non-async) Python
-  function, or write your class in native Python and import it into ``pyscript``; see `Importing <#importing>`__.
-- ``__init__`` and ``__new__`` are the exceptions: pyscript calls them itself when your code creates an
-  instance, the way Python does. A class without ``__init__`` uses the first one along its parents,
+- These work as in Python for classes created in pyscript, using the special methods shown:
+
+  - ``==``, ``<`` and the other comparisons, also in ``sorted()``, ``min()`` and ``max()`` (``__eq__``,
+    ``__lt__`` and so on)
+  - sets and dictionary keys (``__hash__``)
+  - ``str()``, ``repr()``, f-strings and ``format()`` (``__str__``, ``__repr__``, ``__format__``)
+  - ``len()``, ``in`` and ``if obj:`` (``__len__``, ``__contains__``, ``__bool__``)
+  - ``for`` loops, ``list()`` and ``next()`` (``__iter__``, ``__next__``)
+  - ``obj[key]`` (``__getitem__``, ``__setitem__``, ``__delitem__``)
+  - ``+``, ``*`` and the other operators (``__add__``, ``__mul__`` and so on)
+  - calling an instance, ``obj()`` (``__call__``)
+  - ``with`` statements (``__enter__``, ``__exit__``)
+  - reading an attribute the object doesn't have (``__getattr__``)
+  - methods that library code calls, such as a dataclass's ``__post_init__``
+
+  These limitations apply:
+
+  - A special method can't wait, so it can't call ``task.sleep()``, ``task.wait_until()``,
+    ``task.executor()`` or a ``@pyscript_executor`` function, or make a service call with
+    ``blocking=True``; if it waits, it raises ``RuntimeError``. Import modules at the top of the file,
+    not inside a special method. ``__enter__`` and ``__exit__`` can wait when used in a ``with``
+    statement, and so can ``__init__``, ``__new__`` and ``async def`` special methods. Any method whose
+    name starts and ends with two underscores counts as a special method.
+  - ``__getattribute__``, ``__setattr__``, ``__delattr__`` and ``__del__`` don't work, and neither does a
+    pyscript function added to a class after it's created (e.g., ``MyClass.__eq__ = my_eq``). For these,
+    use the ``@pyscript_compile`` decorator, or write the class in native Python and import it; see
+    `Importing <#importing>`__.
+- pyscript calls ``__init__`` and ``__new__`` itself when your code creates an instance, the way Python
+  does. A class without ``__init__`` uses the first one along its parents,
   ``super().__init__(...)``, ``super(Cls, self).__init__(...)`` and ``Base.__init__(self, ...)`` work, and so
   does ``super()`` without arguments in methods (and in functions defined inside methods). Native base
   classes, such as ``Exception``, ``dict``, ``str``, ``namedtuple``, ``logging.Handler`` and ``threading.Thread``,
@@ -2659,11 +2682,11 @@ it doesn't faithfully mimic Python.  Here are some areas where pyscript differs 
   - an instance created by native Python code (e.g., ``collections.defaultdict(MyClass)``) doesn't run
     a pyscript ``__init__``; only ``obj.__init__`` written out in pyscript finds it, not
     ``getattr(obj, "__init__")``.
-  - ``super()`` without arguments doesn't work in ``@pyscript_compile`` functions or lambdas.
-  - a metaclass ``__call__`` written in pyscript doesn't work. A compiled metaclass ``__call__`` is called
-    without the constructor's arguments, and the pyscript ``__init__`` is then called with them, on every
-    call (so a singleton metaclass runs ``__init__`` again each time).
-  - a dataclass ``__post_init__`` written in pyscript isn't called; use ``@pyscript_compile`` for it.
+  - ``super()`` without arguments doesn't work in ``@pyscript_compile`` functions or lambdas, or in a
+    method called while its class is still being created (e.g., by ``__init_subclass__``).
+  - a metaclass ``__call__`` of a class with a pyscript ``__init__`` is called without the constructor's
+    arguments, and the ``__init__`` is then called with them, on every call (so a singleton metaclass
+    runs ``__init__`` again each time).
 - The ``import`` function in ``pyscript`` fails to import certain complex packages. This is an open bug and
   it would be great if someone with some Python expertise could help fix it. In the meantime, the workaround
   is to import the module in a native Python file, and then import that shim module into pyscript.
