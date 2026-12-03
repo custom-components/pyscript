@@ -8897,6 +8897,12 @@ STOP_ITERATION_UNCAUGHT_TESTS = [
         'File "test", line 5, in None\n    native(4)\n',
         '  File "test", line 3, in native\nStopIteration: 4\n',
     ],
+    # from a special method that Python calls
+    [
+        'class Countdown:\n    def __next__(self):\n        raise StopIteration("done")\n\nnext(Countdown())\n',
+        'File "test", line 3, in __next__\n    raise StopIteration("done")\n',
+        "StopIteration: done\n",
+    ],
 ]
 
 
@@ -8992,6 +8998,781 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
         in caplog.text
     )
     assert "RuntimeError" not in caplog.text
+
+    await Function.waiter_sync()
+    await Function.waiter_stop()
+    await Function.reaper_stop()
+
+
+#
+# special methods of pyscript classes, which Python calls itself; each source sets result, and is
+# also run in CPython, where pyscript_compile is a no-op decorator
+#
+SPECIAL_METHOD_SOURCES = [
+    # comparisons, hashing, ordering, and NotImplemented falling back to the other operand
+    """
+class Money:
+    def __init__(self, cents):
+        self.cents = cents
+    def __eq__(self, other):
+        if not isinstance(other, Money):
+            return NotImplemented
+        return self.cents == other.cents
+    def __hash__(self):
+        return hash(self.cents)
+    def __lt__(self, other):
+        return self.cents < other.cents
+    def __repr__(self):
+        return f"Money({self.cents})"
+a, b = Money(1), Money(2)
+result = [
+    a == Money(1), a == b, a != b, a == 1, a in [b, Money(1)], b in {Money(2)}, len({a, Money(1), b}),
+    repr(sorted([Money(3), a, b])), repr(max([a, Money(5), b])), {Money(1): "x"}[a], [b, a].index(Money(1)),
+]
+""",
+    # a subclass's reflected __eq__ goes first, and NotImplemented falls back to the base class's
+    """
+class Base:
+    calls = []
+    def __init__(self, v):
+        self.v = v
+    def __eq__(self, other):
+        Base.calls.append(type(self).__name__)
+        return isinstance(other, Base) and self.v == other.v
+class Derived(Base):
+    def __eq__(self, other):
+        Base.calls.append("Derived")
+        return NotImplemented
+result = [Base(1) == Derived(1), Base.calls]
+""",
+    # functools.total_ordering; __eq__ without __hash__ makes instances unhashable, as in Python
+    """
+import functools
+@functools.total_ordering
+class Version:
+    def __init__(self, text):
+        self.parts = tuple(int(part) for part in text.split("."))
+    def __eq__(self, other):
+        return self.parts == other.parts
+    def __lt__(self, other):
+        return self.parts < other.parts
+    def __str__(self):
+        return ".".join(str(part) for part in self.parts)
+versions = [Version("1.10"), Version("1.2"), Version("1.9.1")]
+try:
+    hash(versions[0])
+    hashable = True
+except TypeError:
+    hashable = False
+result = [[str(v) for v in sorted(versions)], Version("2.0") >= Version("1.99"), Version("1.2") <= Version("1.2"), hashable]
+""",
+    # arithmetic, reflected operators, conversions, truth value and formatting
+    """
+class Temp:
+    def __init__(self, degrees):
+        self.degrees = degrees
+    def __add__(self, other):
+        return Temp(self.degrees + (other.degrees if isinstance(other, Temp) else other))
+    def __radd__(self, other):
+        return self + other
+    def __neg__(self):
+        return Temp(-self.degrees)
+    def __float__(self):
+        return float(self.degrees)
+    def __bool__(self):
+        return self.degrees != 0
+    def __format__(self, spec):
+        return format(self.degrees, spec) + " C"
+    def __str__(self):
+        return f"{self:.1f}"
+    def __repr__(self):
+        return f"Temp({self.degrees!r})"
+t = Temp(20.25)
+result = [
+    str(t + 1), str(1 + t), repr(sum([Temp(1), Temp(2)])), f"{-t:.0f}", float(t), bool(Temp(0)),
+    Temp(0) or "zero", f"{t!r}", repr([t]), "%s" % t, "{}".format(t),
+]
+""",
+    # __index__ for subscripts, range(), hex() and repetition; __round__ and __floor__
+    """
+import math
+class Level:
+    def __init__(self, n):
+        self.n = n
+    def __index__(self):
+        return self.n
+    def __round__(self, ndigits=None):
+        return round(self.n / 3, ndigits)
+    def __floor__(self):
+        return self.n // 4
+lv = Level(5)
+result = [["a", "b", "c", "d", "e", "f"][lv], list(range(lv)), hex(lv), round(lv, 2), math.floor(lv), "ab" * Level(2)]
+""",
+    # subclasses of float and str that override special methods and call super()
+    """
+class Celsius(float):
+    def __str__(self):
+        return f"{float(self):.1f} C"
+    def __add__(self, other):
+        return Celsius(super().__add__(other))
+    __radd__ = __add__
+class Tag(str):
+    def __repr__(self):
+        return "Tag(" + super().__repr__() + ")"
+t = sum([Celsius(20.5), Celsius(1.25)])
+result = [type(t).__name__, str(t), repr([Tag("a")]), str(Celsius(3) + 1)]
+""",
+    # a container: len, items, slices, membership, iteration, unpacking
+    """
+class Bag:
+    def __init__(self, items):
+        self.items = list(items)
+    def __len__(self):
+        return len(self.items)
+    def __getitem__(self, index):
+        return self.items[index]
+    def __setitem__(self, index, value):
+        self.items[index] = value
+    def __delitem__(self, index):
+        del self.items[index]
+    def __contains__(self, item):
+        return item in self.items
+    def __iter__(self):
+        return iter(self.items)
+    def __reversed__(self):
+        return reversed(self.items)
+bag = Bag([1, 2, 3, 4])
+bag[0] = 10
+del bag[1]
+first, *rest = bag
+result = [
+    len(bag), bool(Bag([])), 3 in bag, 5 in bag, bag[-1], bag[0:2], list(bag), list(reversed(bag)),
+    first, rest, sum(x for x in bag), [x * 2 for x in bag], dict(zip(bag, "abc")),
+]
+""",
+    # an iterator: StopIteration ends the loop, in pyscript for loops and in Python's built-ins
+    """
+class Countdown:
+    def __init__(self, start):
+        self.current = start
+    def __iter__(self):
+        return self
+    def __next__(self):
+        if self.current <= 0:
+            raise StopIteration
+        self.current -= 1
+        return self.current + 1
+def loop():
+    seen = []
+    for n in Countdown(3):
+        seen.append(n)
+    return seen
+it = Countdown(2)
+result = [list(Countdown(3)), loop(), next(it), next(it), next(it, "done"), sorted(Countdown(4)), max(Countdown(5))]
+""",
+    # a StopIteration raised by __next__ keeps its cause
+    """
+class Fetcher:
+    def __init__(self, keys, data):
+        self.keys = iter(keys)
+        self.data = data
+    def __iter__(self):
+        return self
+    def __next__(self):
+        key = next(self.keys)
+        try:
+            return self.data[key]
+        except KeyError as exc:
+            raise StopIteration("missing " + key) from exc
+it = Fetcher(["a", "b"], {"a": 1})
+first = next(it)
+try:
+    next(it)
+except StopIteration as exc:
+    stop = [exc.args, type(exc.__cause__).__name__, exc.__suppress_context__]
+result = [first, stop, list(Fetcher(["a", "b", "c"], {"a": 1, "c": 3}))]
+""",
+    # iteration through __getitem__ (bounded, since it never ends if __getitem__ can't raise
+    # IndexError), __missing__ in a dict subclass, and a list subclass
+    """
+import itertools
+class Squares:
+    def __getitem__(self, index):
+        if index >= 4:
+            raise IndexError(index)
+        return index * index
+class Defaults(dict):
+    def __missing__(self, key):
+        return key.upper()
+class Loud(list):
+    def __getitem__(self, index):
+        return super().__getitem__(index) * 10
+    def __len__(self):
+        return super().__len__() + 100
+d = Defaults(a="1")
+result = [list(itertools.islice(Squares(), 10)), d["a"], d["b"], d.get("b"), Loud([1, 2])[1], len(Loud([1]))]
+""",
+    # a Mapping, whose native mixin methods call the pyscript special methods
+    """
+import collections.abc
+class Registry(collections.abc.Mapping):
+    def __init__(self, data):
+        self.data = dict(data)
+    def __getitem__(self, key):
+        return self.data[key]
+    def __len__(self):
+        return len(self.data)
+    def __iter__(self):
+        return iter(sorted(self.data))
+reg = Registry({"b": 2, "a": 1})
+result = [dict(reg), reg.get("a"), reg.get("z", 0), "a" in reg, list(reg.items()), reg == {"a": 1, "b": 2}]
+""",
+    # generator expressions in special methods, and special methods in generator expressions
+    """
+class Item:
+    def __init__(self, v):
+        self.v = v
+    def __eq__(self, other):
+        return self.v == other.v
+class Group:
+    def __init__(self, items):
+        self.items = list(items)
+    def __iter__(self):
+        return (x for x in self.items)
+    def __len__(self):
+        return sum(1 for _ in self.items)
+    def __contains__(self, item):
+        return any(x == item for x in self.items)
+group = Group([Item(1), Item(2)])
+result = [len(group), Item(2) in group, Item(5) in group, [x.v for x in group], sum(1 for x in group if x == Item(2))]
+""",
+    # special methods that use other pyscript objects' special methods
+    """
+class P:
+    def __init__(self, v):
+        self.v = v
+    def __eq__(self, other):
+        return self.v == other.v
+    def __hash__(self):
+        return hash(self.v)
+    def __repr__(self):
+        return f"P({self.v})"
+class Pair:
+    def __init__(self, a, b):
+        self.a = a
+        self.b = b
+    def __eq__(self, other):
+        return (self.a, self.b) == (other.a, other.b)
+    def __hash__(self):
+        return hash((self.a, self.b))
+    def __repr__(self):
+        return f"Pair({self.a!r}, {self.b!r})"
+pairs = [Pair(P(1), P(2)), Pair(P(1), P(2)), Pair(P(2), P(1))]
+result = [pairs[0] == pairs[1], pairs[0] == pairs[2], len(set(pairs)), repr({P(3): [pairs[2]]})]
+""",
+    # a __repr__ that calls functions with self, which debug logging formats on each call
+    """
+class Node:
+    def __init__(self, name):
+        self.name = name
+    def __repr__(self):
+        return f"<{type(self).__name__} {self.name} {isinstance(self, Node)}>"
+def describe(node):
+    return repr(node)
+result = [describe(Node("a")), repr([Node("b")])]
+""",
+    # calling instances, also as a key function, in map() and through functools.partial
+    """
+import functools
+class ByField:
+    def __init__(self, name):
+        self.name = name
+    def __call__(self, item):
+        return item[self.name]
+rows = [{"n": "b", "v": 2}, {"n": "a", "v": 3}]
+result = [
+    ByField("v")(rows[0]), [r["n"] for r in sorted(rows, key=ByField("n"))], list(map(ByField("v"), rows)),
+    functools.partial(ByField("n"))(rows[1]),
+]
+""",
+    # calling an instance whose class also defines __eq__
+    """
+class Rule:
+    def __init__(self, limit):
+        self.limit = limit
+    def __eq__(self, other):
+        return self.limit == other.limit
+    def __call__(self, value):
+        return value > self.limit
+result = [Rule(0)(1), list(filter(Rule(1), [0, 1, 2, 3])), Rule(1) == Rule(1)]
+""",
+    # an async special method returns an awaitable, as in Python
+    """
+import inspect
+class AsyncAdder:
+    async def __call__(self, x):
+        return x + 1
+coro = AsyncAdder()(1)
+result = [inspect.iscoroutine(coro)]
+coro.close()
+""",
+    # context managers, in a with statement and in a native contextlib.ExitStack
+    """
+import contextlib
+events = []
+class Suspended:
+    def __init__(self, name):
+        self.name = name
+    def __enter__(self):
+        events.append(f"pause {self.name}")
+        return self
+    def __exit__(self, exc_type, exc, tb):
+        events.append(f"resume {self.name}")
+        return exc_type is KeyError
+with contextlib.ExitStack() as stack:
+    for name in ["a", "b"]:
+        stack.enter_context(Suspended(name))
+    events.append("body")
+with Suspended("c") as s:
+    raise KeyError("x")
+result = [events, s.name]
+""",
+    # an exception's cause, and an __exit__ run by native code that raises
+    """
+import contextlib
+class Strict:
+    def __init__(self, v):
+        self.v = v
+    def __eq__(self, other):
+        if not isinstance(other, Strict):
+            try:
+                other.v
+            except AttributeError as exc:
+                raise TypeError("can't compare") from exc
+        return self.v == other.v
+class Closer:
+    def __enter__(self):
+        return self
+    def __exit__(self, exc_type, exc, tb):
+        raise KeyError("closing")
+errors = []
+try:
+    Strict(1) == 5
+except TypeError as exc:
+    errors.append([type(exc).__name__, str(exc), type(exc.__cause__).__name__])
+try:
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(Closer())
+        raise ValueError("body")
+except KeyError as exc:
+    errors.append([type(exc).__name__, str(exc), type(exc.__context__).__name__])
+result = errors
+""",
+    # a native wrapper of __enter__ runs, and a bound method of a callable without a __name__ works
+    """
+import functools
+import types
+calls = []
+@pyscript_compile
+def logged(func):
+    @functools.wraps(func)
+    def wrapper(*args):
+        calls.append(func.__name__)
+        return func(*args)
+    return wrapper
+class Res:
+    def __enter__(self):
+        return "res"
+    def __exit__(self, *args):
+        return False
+Res.__enter__ = logged(Res.__enter__)
+with Res() as value:
+    pass
+result = [value, calls, types.MethodType(functools.partial(max, 0), 5)()]
+""",
+    # a dataclass __post_init__, an Enum __str__ and an exception's __str__
+    """
+import dataclasses
+import enum
+@dataclasses.dataclass
+class Visit:
+    name: str
+    minutes: int = 0
+    def __post_init__(self):
+        self.name = self.name.title()
+class Color(enum.Enum):
+    RED = 1
+    def __str__(self):
+        return self.name.lower()
+class DeviceError(Exception):
+    def __init__(self, device, code):
+        super().__init__(device, code)
+        self.device = device
+        self.code = code
+    def __str__(self):
+        return f"{self.device} failed with code {self.code}"
+try:
+    raise DeviceError("pump", 7)
+except DeviceError as exc:
+    message = str(exc)
+result = [repr(Visit("front door", 3)), f"{Color.RED}", message]
+""",
+    # super() in special methods, and a subclass that inherits them
+    """
+class Base:
+    def __init__(self, value):
+        self.value = value
+    def __repr__(self):
+        return f"{type(self).__name__}({self.value})"
+    def __eq__(self, other):
+        return type(self) is type(other) and self.value == other.value
+class Child(Base):
+    def __repr__(self):
+        return "child " + super().__repr__()
+class Other(Base):
+    pass
+result = [repr(Child(1)), Child(1) == Child(1), Child(1) == Base(1), repr([Other(2)]), Other(2) == Other(2)]
+""",
+    # @abstractmethod on a special method, and the attributes a decorator sets on one
+    """
+import abc
+import functools
+class Shape(abc.ABC):
+    @abc.abstractmethod
+    def __len__(self):
+        pass
+class Square(Shape):
+    pass
+def counted(func):
+    @functools.wraps(func)
+    def wrapper(*args):
+        wrapper.calls += 1
+        return func(*args)
+    wrapper.calls = 0
+    return wrapper
+class Box:
+    def __init__(self, items):
+        self.items = items
+    @counted
+    def __len__(self):
+        return len(self.items)
+try:
+    Square()
+    made = True
+except TypeError:
+    made = False
+box = Box([1, 2])
+result = [made, sorted(Shape.__abstractmethods__), len(box), len(box), Box.__len__.calls, Box.__len__.__wrapped__.__name__]
+""",
+    # __init_subclass__ and __class_getitem__, which Python makes class methods
+    """
+class Plugin:
+    registry = []
+    def __init_subclass__(cls, kind="plain", **kwargs):
+        super().__init_subclass__(**kwargs)
+        cls.kind = kind
+        Plugin.registry.append(f"{cls.__name__}:{kind}")
+    def __class_getitem__(cls, item):
+        return f"{cls.__name__}[{item.__name__}]"
+class Light(Plugin, kind="light"):
+    pass
+class Fan(Plugin):
+    pass
+result = [Plugin.registry, Light.kind, Fan.kind, Light[int]]
+""",
+    # descriptors: __set_name__ when the class is created, then __get__, __set__ and __delete__
+    """
+class Field:
+    def __set_name__(self, owner, name):
+        self.private = "_" + name
+    def __get__(self, obj, objtype=None):
+        return self if obj is None else getattr(obj, self.private, 0)
+    def __set__(self, obj, value):
+        if value < 0:
+            raise ValueError("negative")
+        setattr(obj, self.private, value)
+    def __delete__(self, obj):
+        setattr(obj, self.private, -1)
+class Thermostat:
+    target = Field()
+t = Thermostat()
+out = [t.target]
+t.target = 5
+out.append(t.target)
+try:
+    t.target = -1
+except ValueError as exc:
+    out.append(str(exc))
+del t.target
+result = out + [t.target, Thermostat.target.private]
+""",
+    # a metaclass's special methods, and an Enum whose __lt__ native code uses
+    """
+import heapq
+from enum import Enum
+class RegistryMeta(type):
+    def __iter__(cls):
+        return iter(sorted(cls.items))
+    def __len__(cls):
+        return len(cls.items)
+    def __repr__(cls):
+        return f"<registry {cls.__name__}>"
+class Devices(metaclass=RegistryMeta):
+    items = {"fan": 1, "attic": 2}
+class Level(Enum):
+    LOW = 1
+    HIGH = 3
+    MID = 2
+    def __lt__(self, other):
+        return self.value < other.value
+heap = []
+for level in Level:
+    heapq.heappush(heap, level)
+result = [list(Devices), len(Devices), repr(Devices), [heapq.heappop(heap).name for _ in range(3)]]
+""",
+    # a pyscript @property read in a special method, and native code that sorts pyscript objects
+    """
+class Temp:
+    def __init__(self, f):
+        self.f = f
+    @property
+    def c(self):
+        return round((self.f - 32) * 5 / 9)
+    def __eq__(self, other):
+        return self.c == other.c
+    def __hash__(self):
+        return hash(self.c)
+    def __lt__(self, other):
+        return self.c < other.c
+@pyscript_compile
+def coldest(temps):
+    return [min(temps).f, len(set(temps))]
+result = [Temp(212) == Temp(212.5), coldest([Temp(50), Temp(32), Temp(32.4)])]
+""",
+    # eval() in a method, whose locals include an object with a strict __eq__
+    """
+class Strict:
+    def __init__(self, v):
+        self.v = v
+    def __eq__(self, other):
+        if type(other) is not Strict:
+            raise TypeError("Strict only compares with Strict")
+        return self.v == other.v
+    __hash__ = object.__hash__
+    def run(self, expr):
+        return eval(expr)
+result = [Strict(3).run("self.v * 2"), Strict(1) == Strict(1)]
+""",
+    # __getattr__, which Python calls when the normal lookup fails
+    """
+class Proxy:
+    def __init__(self, data):
+        self.data = data
+    def __getattr__(self, name):
+        if name in self.data:
+            return self.data[name]
+        raise AttributeError(name)
+proxy = Proxy({"a": 1})
+result = [proxy.a, getattr(proxy, "b", "default"), hasattr(proxy, "b"), hasattr(proxy, "data")]
+""",
+    # special methods assigned in the class body, and written with @classmethod
+    """
+import abc
+class Version:
+    def __init__(self, n):
+        self.n = n
+    def equals(self, other):
+        return self.n == other.n
+    def less(self, other):
+        return self.n < other.n
+    __eq__ = equals
+    __lt__ = less
+class Tagged:
+    tags = []
+    @classmethod
+    def __init_subclass__(cls, tag=None, **kwargs):
+        super().__init_subclass__(**kwargs)
+        Tagged.tags.append(tag)
+    @classmethod
+    def __class_getitem__(cls, item):
+        return f"{cls.__name__}[{item.__name__}]"
+class TaggedA(Tagged, tag="a"):
+    pass
+class Quacker(abc.ABC):
+    @classmethod
+    def __subclasshook__(cls, other):
+        if hasattr(other, "quack"):
+            return True
+        return NotImplemented
+class Duck:
+    def quack(self):
+        return "quack"
+result = [
+    Version(1) == Version(1), Version(1) == Version(2), [v.n for v in sorted([Version(3), Version(1), Version(2)])],
+    Version(1).equals(Version(1)), Tagged.tags, TaggedA[str], issubclass(Duck, Quacker), isinstance(3, Quacker),
+]
+""",
+    # a metaclass __call__, here making each class a singleton
+    """
+class Singleton(type):
+    instances = {}
+    def __call__(cls, *args, **kwargs):
+        if cls not in Singleton.instances:
+            Singleton.instances[cls] = super().__call__(*args, **kwargs)
+        return Singleton.instances[cls]
+class Manager(metaclass=Singleton):
+    pass
+first = Manager()
+second = Manager()
+result = [first is second, type(first).__name__]
+""",
+]
+
+
+async def test_special_methods_match_python(hass, caplog):
+    """Test special methods of pyscript classes, which Python calls itself, compared with CPython."""
+    hass.data[DOMAIN] = {CONFIG_ENTRY: MockConfigEntry(domain=DOMAIN, data={CONF_ALLOW_ALL_IMPORTS: True})}
+    Function.init(hass)
+    State.init(hass)
+    State.register_functions()
+    DecoratorRegistry.init(hass)
+
+    # debug logging formats each call's arguments, which runs pyscript __str__ and __repr__ methods
+    for level in [logging.INFO, logging.DEBUG]:
+        caplog.set_level(level, logger="custom_components.pyscript.eval")
+        for source in SPECIAL_METHOD_SOURCES:
+            expected_ns = {"pyscript_compile": lambda func: func}
+            exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
+            global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
+            ast = AstEval("test", global_ctx=global_ctx)
+            Function.install_ast_funcs(ast)
+            ast.parse(source)
+            await ast.eval()
+            assert global_ctx.global_sym_table["result"] == expected_ns["result"], source
+            assert ast.sym_table is ast.global_sym_table and not ast.sym_table_stack, source
+
+    await Function.waiter_sync()
+    await Function.waiter_stop()
+    await Function.reaper_stop()
+
+
+SPECIAL_METHOD_WAIT_TESTS = [
+    """
+class Slow:
+    def __eq__(self, other):
+        task.sleep(0.01)
+        return True
+result = Slow() == Slow()
+""",
+    """
+def slow_text():
+    task.sleep(0)
+    return "slow"
+class Slow:
+    def __str__(self):
+        return slow_text()
+result = str(Slow())
+""",
+    """
+import asyncio
+class Slow:
+    def __len__(self):
+        asyncio.sleep(0)
+        return 1
+result = len(Slow())
+""",
+    """
+class Slow:
+    def __eq__(self, other):
+        try:
+            task.sleep(0.01)
+        finally:
+            task.sleep(0)
+        return True
+result = Slow() == Slow()
+""",
+    """
+import threading
+lock = threading.Lock()
+class Slow:
+    def __str__(self):
+        with lock:
+            task.sleep(0.01)
+        return "slow"
+try:
+    result = str(Slow())
+finally:
+    # the with statement released the lock when the method was stopped
+    unlocked = not lock.locked()
+""",
+]
+
+
+async def test_special_method_errors(hass):
+    """Test the errors for a special method that waits or runs in another thread, and the ones that can wait."""
+    hass.data[DOMAIN] = {CONFIG_ENTRY: MockConfigEntry(domain=DOMAIN, data={CONF_ALLOW_ALL_IMPORTS: True})}
+    Function.init(hass)
+    State.init(hass)
+    State.register_functions()
+    TaskFunctions.register_functions()
+
+    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
+    ast = AstEval("test", global_ctx=global_ctx)
+    Function.install_ast_funcs(ast)
+    for source in SPECIAL_METHOD_WAIT_TESTS:
+        ast.parse("x = 'keep'\n" + source)
+        with pytest.raises(RuntimeError, match=r"^Slow\.__\w+__\(\) can't wait"):
+            await ast.eval()
+        assert "result" not in global_ctx.global_sym_table, source
+        assert global_ctx.global_sym_table.pop("unlocked", True), source
+        assert ast.sym_table is ast.global_sym_table and not ast.sym_table_stack, source
+        # later code runs normally
+        ast.parse("result = [x, sum(x for x in range(4))]")
+        await ast.eval()
+        assert global_ctx.global_sym_table.pop("result") == ["keep", 6], source
+
+    # __enter__ and __exit__ can wait when pyscript code calls them, and an async method can wait too
+    ast.parse(
+        """
+class Ctx:
+    def __enter__(self):
+        task.sleep(0.01)
+        return "entered"
+    def __exit__(self, *args):
+        task.sleep(0.01)
+        return True
+class Sub(Ctx):
+    def __enter__(self):
+        return "sub " + super().__enter__()
+class AsyncAdder:
+    async def __call__(self, x):
+        task.sleep(0.01)
+        return x + 1
+async def add_one():
+    return await AsyncAdder()(1)
+with Sub() as value:
+    raise KeyError("suppressed by __exit__")
+result = [value, add_one()]
+"""
+    )
+    await ast.eval()
+    assert global_ctx.global_sym_table.pop("result") == ["sub entered", 2]
+
+    # a special method can only run in the event loop's thread
+    ast.parse(
+        """
+class Money:
+    def __init__(self, cents):
+        self.cents = cents
+    def __lt__(self, other):
+        return self.cents < other.cents
+task.executor(sorted, [Money(2), Money(1)])
+"""
+    )
+    with pytest.raises(
+        RuntimeError, match=r"^Money\.__lt__\(\) is a pyscript method, so it can only run in the event loop$"
+    ):
+        await ast.eval()
 
     await Function.waiter_sync()
     await Function.waiter_stop()
