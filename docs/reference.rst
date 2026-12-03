@@ -1273,9 +1273,9 @@ Other Function Decorators
 ^^^^^^^^^^^^^^^^^
 
 By default in pyscript all functions are async, so they cannot be used in ``task.executor``,
-as callbacks or methods in Python packages that expect regular functions, or used with built-in
-functions like ``filter``, ``map`` or special class methods that are called by Python internals
-(e.g., ``__getattr__`` or ``__del__``).
+as callbacks or methods in Python packages that expect regular functions, with built-in
+functions like ``filter`` or ``map``, or as a few special class methods, such as ``__setattr__``
+and ``__del__`` (most special methods do work; see `Language Limitations <#language-limitations>`__).
 
 The ``@pyscript_compile`` decorator causes the function to be treated as native Python and
 compiled, which results in a regular Python function being defined, and it will run at full
