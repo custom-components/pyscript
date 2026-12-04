@@ -217,7 +217,14 @@ class WaitUntilDecoratorManager(DecoratorManager):
 
     async def wait_until(self) -> dict[str, Any]:
         """Wait for dispatch and normalize the return payload."""
-        data = await self._future
+        try:
+            data = await self._future
+        except asyncio.CancelledError:
+            # dispatch() and handle_exception() stop the decorators; a cancelled wait reaches
+            # neither, so stop them here unless a trigger fired just before the cancel
+            if self.status is DecoratorManagerStatus.RUNNING:
+                await self.stop()
+            raise
         if data.trigger == self.timeout_decorator:
             ret = {"trigger_type": "timeout"}
         else:
