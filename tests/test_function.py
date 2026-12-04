@@ -844,7 +844,7 @@ def func1(value=None, /, **kwargs):
 
 @pytest.mark.asyncio
 async def test_state_trigger_watch_other_old_is_none(pyscript):
-    """With watch, the .old of a variable that didn't cause the evaluation is None, as without watch."""
+    """With watch, .old of a variable that didn't cause the evaluation is None."""
     pyscript.hass.states.async_set("pyscript.var1", "off")
     pyscript.hass.states.async_set("pyscript.var2", "off")
     await pyscript.start(
@@ -886,7 +886,7 @@ def func2(var_name=None):
 
 @pytest.mark.asyncio
 async def test_state_trigger_watch_old_check_on_start(pyscript):
-    """The check when the trigger starts gives .old as None with watch (state_check_now, state_hold_false)."""
+    """With watch, the start check (state_check_now, state_hold_false) gives .old as None."""
     pyscript.hass.states.async_set("pyscript.var1", "on")
     pyscript.hass.states.async_set("pyscript.var2", "on")
     await pyscript.start(
@@ -908,6 +908,30 @@ def func2(var_name=None):
     pyscript.hass.states.async_set("pyscript.var2", "off")
     pyscript.hass.states.async_set("pyscript.var2", "on")
     await pyscript.wait_done2("pyscript.var2")
+
+
+@pytest.mark.asyncio
+async def test_wait_until_watch_other_old_is_none(pyscript):
+    """task.wait_until with watch also gives .old of another variable as None."""
+    pyscript.hass.states.async_set("pyscript.var1", "off")
+    pyscript.hass.states.async_set("pyscript.var2", "on")
+    await pyscript.start(
+        """
+@time_trigger("startup")
+def func1():
+    res = task.wait_until(
+        state_trigger="pyscript.var1 == 'on' and pyscript.var2.old is None",
+        watch=["pyscript.var1"],
+        timeout=5,
+        __test_handshake__=["pyscript.done2", "ready"],
+    )
+    pyscript.done = [res["trigger_type"], res["var_name"]]
+"""
+    )
+
+    await pyscript.wait_done2("ready")
+    pyscript.hass.states.async_set("pyscript.var1", "on")
+    await pyscript.wait_done(["state", "pyscript.var1"])
 
 
 @pytest.mark.asyncio
