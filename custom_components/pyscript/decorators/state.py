@@ -160,6 +160,7 @@ class StateTriggerDecorator(TriggerDecorator, ExpressionDecorator, AutoKwargsDec
 
     state_trig_ident: set[str]
     state_trig_ident_any: set[str]
+    state_trig_old_names: set[str]
     true_entered_at: float | None
     false_entered_at: float | None
 
@@ -171,6 +172,7 @@ class StateTriggerDecorator(TriggerDecorator, ExpressionDecorator, AutoKwargsDec
         await super().validate()
         self.state_trig_ident = set()
         self.state_trig_ident_any = set()
+        self.state_trig_old_names = set()
 
         self.in_wait_until_function = isinstance(self.dm, WaitUntilDecoratorManager)
 
@@ -194,6 +196,11 @@ class StateTriggerDecorator(TriggerDecorator, ExpressionDecorator, AutoKwargsDec
                 state_trig_expr = any_trigger_exprs(state_trig)
 
             self.create_expression(state_trig_expr)
+            self.state_trig_old_names = {
+                name
+                for name in await self._ast_expression.get_names()
+                if name.count(".") in (2, 3) and name.split(".")[2] == "old"
+            }
 
         if self.kwargs.get("watch") is not None:
             self.state_trig_ident = set(self.kwargs.get("watch", []))
@@ -359,6 +366,9 @@ class StateTriggerDecorator(TriggerDecorator, ExpressionDecorator, AutoKwargsDec
 
     async def _is_trig_ok(self, new_vars: dict[str, Any]) -> bool:
         if self.has_expression():
+            # with watch, new_vars only has the watched names; as without watch, the .old of
+            # each state variable that didn't cause this evaluation is None
+            new_vars = State.notify_var_get(self.state_trig_old_names, new_vars)
             return await self.check_expression_vars(new_vars)
         return True
 

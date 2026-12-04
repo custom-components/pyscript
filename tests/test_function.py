@@ -843,6 +843,71 @@ def func1(value=None, /, **kwargs):
 
 
 @pytest.mark.asyncio
+async def test_state_trigger_watch_other_old_is_none(pyscript):
+    """With watch, the .old of a variable that didn't cause the evaluation is None, as without watch."""
+    await pyscript.start(
+        """
+@state_trigger(
+    "pyscript.var1 == 'on' and pyscript.var1.old != 'on'",
+    "pyscript.var2 == 'on' and pyscript.var2.old != 'on'",
+    watch=["pyscript.var1", "pyscript.var2"],
+)
+def func1(var_name=None):
+    pyscript.done = var_name
+
+@state_trigger(
+    "pyscript.var3 == '1' and pyscript.var4.old is None and pyscript.var4.old.attr1 is None",
+    watch=["pyscript.var3"],
+)
+def func2(var_name=None):
+    pyscript.done2 = var_name
+"""
+    )
+
+    pyscript.hass.states.async_set("pyscript.var2", "on")
+    await pyscript.wait_done("pyscript.var2")
+
+    # pyscript.var2 is on, so the expression reads pyscript.var2.old, which this change doesn't set
+    pyscript.hass.states.async_set("pyscript.var1", "on")
+    await pyscript.wait_done("pyscript.var1")
+
+    pyscript.hass.states.async_set("pyscript.var2", "off")
+    pyscript.hass.states.async_set("pyscript.var2", "on")
+    await pyscript.wait_done("pyscript.var2")
+
+    # pyscript.var4 isn't watched by any trigger
+    pyscript.hass.states.async_set("pyscript.var4", "1", {"attr1": 2})
+    pyscript.hass.states.async_set("pyscript.var3", "1")
+    await pyscript.wait_done2("pyscript.var3")
+
+
+@pytest.mark.asyncio
+async def test_state_trigger_watch_old_check_on_start(pyscript):
+    """The check when the trigger starts gives .old as None with watch (state_check_now, state_hold_false)."""
+    pyscript.hass.states.async_set("pyscript.var1", "on")
+    pyscript.hass.states.async_set("pyscript.var2", "on")
+    await pyscript.start(
+        """
+@state_trigger("pyscript.var1 == 'on' and pyscript.var1.old is None", watch=["pyscript.var1"], state_check_now=True)
+def func1(trigger_type=None, var_name=None):
+    pyscript.done = [trigger_type, var_name]
+
+@state_trigger(
+    "pyscript.var2 == 'on' and pyscript.var2.old == 'off'", watch=["pyscript.var2"], state_hold_false=0
+)
+def func2(var_name=None):
+    pyscript.done2 = var_name
+"""
+    )
+
+    await pyscript.wait_done(["state", None])
+
+    pyscript.hass.states.async_set("pyscript.var2", "off")
+    pyscript.hass.states.async_set("pyscript.var2", "on")
+    await pyscript.wait_done2("pyscript.var2")
+
+
+@pytest.mark.asyncio
 async def test_time_active_hold_off_send_last(hass):
     """Test hold_off_send_last runs with the latest suppressed trigger data."""
     notify_q = asyncio.Queue(0)
