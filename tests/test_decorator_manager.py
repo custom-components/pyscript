@@ -633,6 +633,26 @@ async def test_wait_until_ignores_exception_after_completion(hass):
 
 
 @pytest.mark.asyncio
+async def test_wait_until_stops_decorators_when_cancelled(hass):
+    """Cancelling the waiting task should stop the wait's decorators."""
+    DecoratorManager.hass = hass
+    events: list[tuple[str, str]] = []
+    dm = WaitUntilDecoratorManager(DummyAstCtx())
+    dm.add(make_recording_decorator("trigger", events))
+    await dm.validate()
+    await dm.start()
+
+    waiter = asyncio.create_task(dm.wait_until())
+    await asyncio.sleep(0)
+    waiter.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+
+    assert ("stop", "trigger") in events
+    assert dm.status is DecoratorManagerStatus.STOPPED
+
+
+@pytest.mark.asyncio
 async def test_function_decorator_manager_cancel_calls_result_handlers(hass):
     """Canceled calls should still notify result handlers with None."""
     DecoratorManager.hass = hass
