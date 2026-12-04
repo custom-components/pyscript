@@ -845,15 +845,17 @@ def func1(value=None, /, **kwargs):
 @pytest.mark.asyncio
 async def test_state_trigger_watch_other_old_is_none(pyscript):
     """With watch, the .old of a variable that didn't cause the evaluation is None, as without watch."""
+    pyscript.hass.states.async_set("pyscript.var1", "off")
+    pyscript.hass.states.async_set("pyscript.var2", "off")
     await pyscript.start(
         """
 @state_trigger(
-    "pyscript.var1 == 'on' and pyscript.var1.old != 'on'",
-    "pyscript.var2 == 'on' and pyscript.var2.old != 'on'",
+    "pyscript.var1 == 'on' and pyscript.var1.old == 'off'",
+    "pyscript.var2 == 'on' and pyscript.var2.old == 'off'",
     watch=["pyscript.var1", "pyscript.var2"],
 )
-def func1(var_name=None):
-    pyscript.done = var_name
+def func1(var_name=None, value=None):
+    pyscript.done = f"{var_name} {value}"
 
 @state_trigger(
     "pyscript.var3 == '1' and pyscript.var4.old is None and pyscript.var4.old.attr1 is None",
@@ -865,15 +867,16 @@ def func2(var_name=None):
     )
 
     pyscript.hass.states.async_set("pyscript.var2", "on")
-    await pyscript.wait_done("pyscript.var2")
+    await pyscript.wait_done("pyscript.var2 on")
 
     # pyscript.var2 is on, so the expression reads pyscript.var2.old, which this change doesn't set
     pyscript.hass.states.async_set("pyscript.var1", "on")
-    await pyscript.wait_done("pyscript.var1")
+    await pyscript.wait_done("pyscript.var1 on")
 
+    # pyscript.var1.old is None for a change of pyscript.var2, so going off doesn't run func1
     pyscript.hass.states.async_set("pyscript.var2", "off")
     pyscript.hass.states.async_set("pyscript.var2", "on")
-    await pyscript.wait_done("pyscript.var2")
+    await pyscript.wait_done("pyscript.var2 on")
 
     # pyscript.var4 isn't watched by any trigger
     pyscript.hass.states.async_set("pyscript.var4", "1", {"attr1": 2})
