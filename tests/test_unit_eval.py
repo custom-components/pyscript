@@ -1354,6 +1354,40 @@ class Worker:
     ],
     [
         """
+def outer():
+    i = 3
+    k = 4
+
+    scale = lambda n: lambda f: lambda x=None: (f() if x is None else f(x)) * n
+
+    @pyscript_compile
+    def inner_pos(x=i):
+        return x * 10
+
+    @pyscript_compile
+    def inner_kw(*, x=i):
+        return x * 10
+
+    @pyscript_compile
+    @scale(k)
+    def inner_dec(x=i):
+        return x * 10
+
+    @pyscript_executor
+    def inner_exec(x=i):
+        return x * 10
+
+    def call_inner():
+        return inner_pos()
+
+    return [inner_pos(), inner_kw(), inner_dec(), inner_exec(), call_inner()]
+
+outer()
+""",
+        [30, 30, 120, 30, 30],
+    ],
+    [
+        """
 def twice(func):
     def twice_func(*args, **kwargs):
         func(*args, **kwargs)
@@ -2546,6 +2580,18 @@ func()
             col_offset=12,
             end_col_offset=13,
         ),
+    ],
+    [
+        """
+i = 99
+def outer():
+    @pyscript_compile
+    def inner(x=i):
+        return x
+    i = 3
+outer()
+""",
+        ED(NameError, "name 'i' is not defined", lineno=5, col_offset=4, end_col_offset=16),
     ],
     [
         """
