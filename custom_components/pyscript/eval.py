@@ -1216,6 +1216,8 @@ class AstEval:
                 if len(pyscript_compile.keywords) > 0:
                     raise TypeError(f"@{dec_name}() takes no keyword arguments")
             arg.decorator_list = other_dec
+            # in a function, the name is a local variable whose value is kept in a cell
+            # (EvalLocalVar); exec() below replaces the cell, so keep it to put back
             local_var = None
             if arg.name in self.sym_table and isinstance(self.sym_table[arg.name], EvalLocalVar):
                 local_var = self.sym_table[arg.name]
@@ -1234,12 +1236,16 @@ class AstEval:
 
                         return executor_wrap
 
-                    self.sym_table[arg.name] = executor_wrap_factory(func)
+                    func = executor_wrap_factory(func)
                 else:
                     raise TypeError("@pyscript_executor() needs a regular, not async, function")
-            if local_var:
+
+            if local_var is not None:
+                # closures may already hold the cell, so put it back and store func in it
                 self.sym_table[arg.name] = local_var
-                self.sym_table[arg.name].set(func)
+                local_var.set(func)
+            else:
+                self.sym_table[arg.name] = func
             return
 
         func = EvalFunc(arg, self.code_list, self.code_str, self.global_ctx, async_func)
