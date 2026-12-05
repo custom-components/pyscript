@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from custom_components.pyscript.const import DOMAIN, FOLDER, SERVICE_GENERATE_STUBS
+from custom_components.pyscript.stubs import pyscript_builtins
 from homeassistant.core import HomeAssistant
 from tests.test_init import setup_script
 
@@ -501,3 +502,11 @@ def _service_signature(
                         for arg, default in zip(func.args.kwonlyargs, func.args.kw_defaults, strict=True)
                     }
     raise AssertionError(f"{class_name}.{func_name} not found in generated stubs")
+
+
+def test_builtins_service_stub():
+    """The service stub is both the @service decorator and the service.call() namespace (#788)."""
+    service = pyscript_builtins.service
+    assert callable(service)
+    assert callable(service.call)
+    assert callable(service.has_service)
