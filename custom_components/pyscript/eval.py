@@ -3,11 +3,13 @@
 import ast
 import asyncio
 import builtins
+import copy
 import functools
 import importlib
 import inspect
 import keyword
 import logging
+import operator
 import sys
 import time
 import traceback
@@ -425,6 +427,24 @@ def unwrap_stop_iteration(exc):
         if type(exc.args[0]) is str and exc.args[0] == STOP_ITERATION_REPLACED:
             return exc.__cause__
     return exc
+
+
+# the in-place operator function for each augmented assignment operator
+AUGASSIGN_OPS = {
+    ast.Add: operator.iadd,
+    ast.Sub: operator.isub,
+    ast.Mult: operator.imul,
+    ast.MatMult: operator.imatmul,
+    ast.Div: operator.itruediv,
+    ast.FloorDiv: operator.ifloordiv,
+    ast.Mod: operator.imod,
+    ast.Pow: operator.ipow,
+    ast.LShift: operator.ilshift,
+    ast.RShift: operator.irshift,
+    ast.BitOr: operator.ior,
+    ast.BitXor: operator.ixor,
+    ast.BitAnd: operator.iand,
+}
 
 
 # special methods that pyscript leaves as they are: it calls __init__ and __new__ itself, __del__
@@ -1662,11 +1682,27 @@ class AstEval:
             await self.recurse_assign(target, rhs)
 
     async def ast_augassign(self, arg):
-        """Execute augmented assignment statement (lhs <BinOp>= value)."""
-        arg.target.ctx = ast.Load()
-        new_val = await self.aeval(ast.BinOp(left=arg.target, op=arg.op, right=arg.value))
-        arg.target.ctx = ast.Store()
-        await self.recurse_assign(arg.target, new_val)
+        """Execute augmented assignment statement (lhs <op>= value)."""
+        #
+        # as in Python, evaluate the target's object and index once, update the value in place
+        # if it supports that (eg, list +=), and store the result back
+        #
+        target = arg.target
+        if isinstance(target, ast.Subscript):
+            obj, index = await self.aeval(target.value), await self.aeval(target.slice)
+            target = ast.copy_location(
+                ast.Subscript(value=ast.Constant(obj), slice=ast.Constant(index)), target
+            )
+        elif isinstance(target, ast.Attribute) and await self.ast_attribute_collapse(target) is None:
+            obj = await self.aeval(target.value)
+            target = ast.copy_location(ast.Attribute(value=ast.Constant(obj), attr=target.attr), target)
+        else:
+            # a name, or a state variable or its attribute
+            target = copy.copy(target)
+        target.ctx = ast.Load()
+        new_val = AUGASSIGN_OPS[type(arg.op)](await self.aeval(target), await self.aeval(arg.value))
+        target.ctx = ast.Store()
+        await self.recurse_assign(target, new_val)
 
     async def ast_annassign(self, arg):
         """Execute type hint assignment statement and track __annotations__."""
