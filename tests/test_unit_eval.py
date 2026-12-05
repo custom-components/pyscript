@@ -2293,15 +2293,24 @@ evalTestsExceptions = [
     ["1+", ED(SyntaxError, "invalid syntax (test, line 1)", col_offset=2, end_col_offset=3)],
     ["1+'x'", ED(TypeError, "unsupported operand type(s) for +: 'int' and 'str'", end_col_offset=5)],
     ["xx", ED(NameError, "name 'xx' is not defined", end_col_offset=2)],
-    ["(x, y) = (1, 2, 4)", ED(ValueError, "too many values to unpack (expected 2)", end_col_offset=6)],
+    [
+        "(x, y) = (1, 2, 4)",
+        ED(ValueError, "too many values to unpack (expected 2, got 3)", end_col_offset=6),
+    ],
     ["(x, y) = iter([1, 2, 4])", ED(ValueError, "too many values to unpack (expected 2)", end_col_offset=6)],
-    ["(x, y, z) = (1, 2)", ED(ValueError, "too few values to unpack (expected 3)", end_col_offset=9)],
-    ["(x, y, z) = iter([1, 2])", ED(ValueError, "too few values to unpack (expected 3)", end_col_offset=9)],
-    ["(x, y) = 1", ED(TypeError, "cannot unpack non-iterable object", end_col_offset=6)],
+    [
+        "(x, y, z) = (1, 2)",
+        ED(ValueError, "not enough values to unpack (expected 3, got 2)", end_col_offset=9),
+    ],
+    [
+        "(x, y, z) = iter([1, 2])",
+        ED(ValueError, "not enough values to unpack (expected 3, got 2)", end_col_offset=9),
+    ],
+    ["(x, y) = 1", ED(TypeError, "cannot unpack non-iterable int object", end_col_offset=6)],
     ["x: int; x", ED(NameError, "name 'x' is not defined", col_offset=8, end_col_offset=9)],
     [
         "a, *y, w, z = range(2)",
-        ED(ValueError, "too few values to unpack (expected at least 3)", end_col_offset=11),
+        ED(ValueError, "not enough values to unpack (expected at least 3, got 2)", end_col_offset=11),
     ],
     ["assert 1 == 0, 'this is an error'", ED(AssertionError, "this is an error", end_col_offset=33)],
     ["assert 1 == 0", ED(AssertionError, "", end_col_offset=13)],
@@ -2329,13 +2338,13 @@ evalTestsExceptions = [
         "pyscript.var1 = 1; state.delete('pyscript.var1'); pyscript.var1",
         ED(NameError, "name 'pyscript.var1' is not defined", col_offset=50, end_col_offset=63),
     ],
-    ["return", ED(SyntaxError, "return statement outside function")],
-    ["break", ED(SyntaxError, "break statement outside loop")],
+    ["return", ED(SyntaxError, "'return' outside function")],
+    ["break", ED(SyntaxError, "'break' outside loop")],
     [
         "i = 1; break; i = 1/0",
-        ED(SyntaxError, "break statement outside loop"),
+        ED(SyntaxError, "'break' outside loop"),
     ],
-    ["continue", ED(SyntaxError, "continue statement outside loop")],
+    ["continue", ED(SyntaxError, "'continue' not properly in loop")],
     ["raise", ED(RuntimeError, "No active exception to reraise", end_col_offset=5)],
     ["yield", ED(NotImplementedError, "test: not implemented ast ast_yield", end_col_offset=5)],
     ["task.executor(5)", ED(TypeError, "function 5 is not callable by task.executor", end_col_offset=16)],
@@ -2364,11 +2373,11 @@ evalTestsExceptions = [
     ["func1(1)", ED(NameError, "name 'func1' is not defined", end_col_offset=5)],
     [
         "def func(a):\n    pass\nfunc()",
-        ED(TypeError, "func() missing 1 required positional arguments", lineno=3, end_col_offset=6),
+        ED(TypeError, "func() missing 1 required positional argument: 'a'", lineno=3, end_col_offset=6),
     ],
     [
         "def func(a):\n    pass\nfunc(1, 2)",
-        ED(TypeError, "func() called with too many positional arguments", lineno=3, end_col_offset=10),
+        ED(TypeError, "func() takes 1 positional argument but 2 were given", lineno=3, end_col_offset=10),
     ],
     [
         "def func(a=1):\n    pass\nfunc(1, a=3)",
@@ -2376,7 +2385,7 @@ evalTestsExceptions = [
     ],
     [
         "def func(*a, b):\n    pass\nfunc(1, 2)",
-        ED(TypeError, "func() missing required keyword-only arguments", lineno=3, end_col_offset=10),
+        ED(TypeError, "func() missing 1 required keyword-only argument: 'b'", lineno=3, end_col_offset=10),
     ],
     [
         """
@@ -2385,7 +2394,7 @@ def func(b=1):
 
 func(a=2, trigger_type=1)
 """,
-        ED(TypeError, "func() called with unexpected keyword arguments: a", lineno=5, end_col_offset=25),
+        ED(TypeError, "func() got an unexpected keyword argument 'a'", lineno=5, end_col_offset=25),
     ],
     [
         """
@@ -2419,7 +2428,7 @@ def f(x, /, **kw):
     return [x, kw]
 f(x=4)
 """,
-        ED(TypeError, "f() missing 1 required positional arguments", lineno=4, end_col_offset=6),
+        ED(TypeError, "f() missing 1 required positional argument: 'x'", lineno=4, end_col_offset=6),
     ],
     [
         "from .xyz import abc",
@@ -2464,7 +2473,7 @@ def func():
     return x
 func()
 """,
-        ED(NameError, "global name 'x' is not defined", lineno=4, col_offset=11, end_col_offset=12),
+        ED(NameError, "name 'x' is not defined", lineno=4, col_offset=11, end_col_offset=12),
     ],
     [
         """
@@ -2494,7 +2503,7 @@ func()
 """,
         ED(
             UnboundLocalError,
-            "local variable 'x' referenced before assignment",
+            "cannot access local variable 'x' where it is not associated with a value",
             lineno=4,
             col_offset=4,
             end_col_offset=5,
@@ -2511,7 +2520,13 @@ def func():
     func2()
 func()
 """,
-        ED(NameError, "name 'x' is not defined", lineno=6, col_offset=8, end_col_offset=13),
+        ED(
+            NameError,
+            "cannot access free variable 'x' where it is not associated with a value in enclosing scope",
+            lineno=6,
+            col_offset=8,
+            end_col_offset=13,
+        ),
     ],
     [
         """
@@ -2526,7 +2541,7 @@ func()
 """,
         ED(
             UnboundLocalError,
-            "local variable 'x' referenced before assignment",
+            "cannot access local variable 'x' where it is not associated with a value",
             lineno=4,
             col_offset=12,
             end_col_offset=13,
