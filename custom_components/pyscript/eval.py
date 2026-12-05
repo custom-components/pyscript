@@ -1762,13 +1762,9 @@ class AstEval:
 
     async def ast_annassign(self, arg):
         """Execute type hint assignment statement and track __annotations__."""
-        if isinstance(arg.target, ast.Name):
+        # as in Python, the annotation of a function's local variable is never evaluated or stored
+        if isinstance(arg.target, ast.Name) and not self.in_local_scope():
             annotations = self.sym_table.setdefault("__annotations__", {})
-            if isinstance(annotations, EvalLocalVar):
-                # a function's own __annotations__ variable
-                if not annotations.is_defined():
-                    annotations.set({})
-                annotations = annotations.get()
             if arg.annotation:
                 try:
                     annotations[arg.target.id] = await self.aeval(arg.annotation)
