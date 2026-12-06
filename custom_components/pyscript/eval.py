@@ -1019,6 +1019,9 @@ class AstEval:
         self.str = None
         self.ast = None
         self.global_ctx = global_ctx
+        # global_ctx switches while a call runs a function from another file; owner_global_ctx
+        # doesn't, so triggers created by that call are stopped when this context is reloaded
+        self.owner_global_ctx = global_ctx
         self.global_sym_table: SymTable = global_ctx.get_global_sym_table() if global_ctx else {}
         self.sym_table_stack: list[SymTable] = []
         self.sym_table = self.global_sym_table
@@ -1364,7 +1367,7 @@ class AstEval:
                     self.log_exception(e)
 
                 if len(dec_dm) > 0:
-                    await self.get_global_ctx().create_decorator_manager(dec_dm, self, func_var)
+                    await self.owner_global_ctx.create_decorator_manager(dec_dm, self, func_var)
         else:
             func_var = func
 
@@ -2826,6 +2829,7 @@ class AstEval:
     def set_global_ctx(self, global_ctx):
         """Set the global context."""
         self.global_ctx = global_ctx
+        self.owner_global_ctx = global_ctx
         if self.sym_table is self.global_sym_table:
             self.global_sym_table = global_ctx.get_global_sym_table()
             self.sym_table = self.global_sym_table
