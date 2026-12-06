@@ -6857,6 +6857,43 @@ result = f()
 """,
     """
 def f():
+    __annotations__ = {}
+    x: int = 1
+    return x, __annotations__
+result = f()
+""",
+    # a local variable's annotation is never evaluated (#796)
+    """
+from typing import Any
+def f():
+    y: Any[int] = None
+    z: undefined_name = 2
+    return y, z
+result = f()
+""",
+    """
+calls = []
+def note(name):
+    calls.append(name)
+    return int
+def f():
+    x: note("local") = 1
+    class C:
+        y: note("class") = 2
+    return x, C.y, C.__annotations__
+result = f(), calls
+""",
+    """
+def f():
+    x: int
+    try:
+        return x
+    except UnboundLocalError as exc:
+        return type(exc).__name__
+result = f()
+""",
+    """
+def f():
     __annotations__: dict = {}
     return __annotations__
 result = f()
