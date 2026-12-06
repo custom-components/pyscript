@@ -633,6 +633,16 @@ def func11(var_name=None, value=None, old_value=None):
         {"attr3": 987, "attr4": 4},
         {"attr3": 987, "attr4": 4},
     ]
+    # an attribute named like a virtual attribute, eg, a group's entity_id, is checked too (#623)
+    seq_num += 1
+    hass.states.async_set("pyscript.f6cvar1", 1, {"attr3": 987, "attr4": 4, "entity_id": ["switch.a"]})
+    assert literal_eval(await wait_until_done(notify_q)) == [
+        seq_num,
+        "pyscript.f6cvar1",
+        "1",
+        {"attr3": 987, "attr4": 4, "entity_id": ["switch.a"]},
+        {"attr3": 987, "attr4": 4, "entity_id": ["switch.a"]},
+    ]
     assert "state.get_attr() is deprecated: use state.getattr() instead" in caplog.text
 
     #

@@ -68,6 +68,9 @@ _LOGGER = logging.getLogger(LOGGER_PATH + ".state")
 
 STATE_VIRTUAL_ATTRS = {"entity_id", "last_changed", "last_updated", "last_reported"}
 
+# StateVal.__dict__ holds the entity's attributes, and the HA state under this key
+STATE_VAL_CORE_STATE = "_core_state"
+
 
 class StateVal(str):
     """Class for representing the value and attributes of a state variable."""
@@ -76,11 +79,30 @@ class StateVal(str):
         """Create a new instance given a state variable."""
         new_var = super().__new__(cls, state.state)
         new_var.__dict__ = state.attributes.copy()
-        new_var.entity_id = state.entity_id
-        new_var.last_updated = state.last_updated
-        new_var.last_changed = state.last_changed
-        new_var.last_reported = state.last_reported
+        new_var.__dict__[STATE_VAL_CORE_STATE] = state
         return new_var
+
+    # the virtual attributes are properties, so they take precedence over entity attributes with the
+    # same name, which are still kept, eg, for state.getattr()
+    @property
+    def entity_id(self) -> str:
+        """Return the entity id."""
+        return self.__dict__[STATE_VAL_CORE_STATE].entity_id
+
+    @property
+    def last_changed(self) -> datetime:
+        """Return the last time the state value changed."""
+        return self.__dict__[STATE_VAL_CORE_STATE].last_changed
+
+    @property
+    def last_updated(self) -> datetime:
+        """Return the last time the state value or attributes changed."""
+        return self.__dict__[STATE_VAL_CORE_STATE].last_updated
+
+    @property
+    def last_reported(self) -> datetime:
+        """Return the last time the integration set the state."""
+        return self.__dict__[STATE_VAL_CORE_STATE].last_reported
 
     def as_float(self, default: float = TYPECAST_SENTINEL) -> float:
         """Return the state converted to float via the forgiving helper."""
@@ -118,6 +140,13 @@ class StateVal(str):
     def has_value(self) -> bool:
         """Return True if the state is neither unknown nor unavailable."""
         return not self.is_unknown() and not self.is_unavailable()
+
+
+def state_val_attributes(value: StateVal) -> dict[str, Any]:
+    """Return a copy of the entity's attributes in a StateVal."""
+    attrs = value.__dict__.copy()
+    del attrs[STATE_VAL_CORE_STATE]
+    return attrs
 
 
 STATE_CALLABLE_ATTRS = {
@@ -262,9 +291,7 @@ class State:
                 #
                 # value is a StateVal, so extract the attributes and value
                 #
-                new_attributes = value.__dict__.copy()
-                for discard in STATE_VIRTUAL_ATTRS:
-                    new_attributes.pop(discard, None)
+                new_attributes = state_val_attributes(value)
             value = str(value)
 
         state_value = None
@@ -459,10 +486,7 @@ class State:
     def getattr(cls, var_name):
         """Return a dict of attributes for a state variable."""
         if isinstance(var_name, StateVal):
-            attrs = var_name.__dict__.copy()
-            for discard in STATE_VIRTUAL_ATTRS:
-                attrs.pop(discard, None)
-            return attrs
+            return state_val_attributes(var_name)
         if var_name.count(".") != 1:
             raise NameError(f"invalid name {var_name} (should be 'domain.entity')")
         value = cls.hass.states.get(var_name)

@@ -341,7 +341,9 @@ do this:
 
 Note that these virtual attributes and methods take precedence over any entity attributes that
 have the same name. If an entity has attributes with those names and you need to access them,
-use ``state.getattr(name)``.
+use ``state.getattr(name)``. For example, a group's ``entity_id`` attribute lists its members, so
+``state.getattr("group.lights")["entity_id"]`` gives the members, while ``group.lights.entity_id``
+is ``"group.lights"``.
 
 Calling services
 ----------------

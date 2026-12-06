@@ -637,6 +637,27 @@ chk
             "200",
         ],
     ],
+    # an entity attribute named like a virtual attribute, eg, a group's entity_id (#623)
+    [
+        """
+state.set("group.valves", "on", new_attributes={"entity_id": ["switch.a", "switch.b"], "order": 1})
+chk = [group.valves.entity_id, state.get("group.valves.entity_id")]
+chk.append(state.getattr(group.valves))
+chk.append(state.getattr("group.valves"))
+state.set("pyscript.valves_copy", group.valves)
+chk.append([pyscript.valves_copy, pyscript.valves_copy.entity_id, state.getattr("pyscript.valves_copy")])
+chk.append([type(group.valves.last_changed).__name__, group.valves.last_updated == group.valves.last_reported])
+chk
+""",
+        [
+            "group.valves",
+            "group.valves",
+            {"entity_id": ["switch.a", "switch.b"], "order": 1},
+            {"entity_id": ["switch.a", "switch.b"], "order": 1},
+            ["on", "pyscript.valves_copy", {"entity_id": ["switch.a", "switch.b"], "order": 1}],
+            ["datetime", True],
+        ],
+    ],
     [
         """
 state.set("pyscript.var1", 100, attr1=1, attr2=3.5)
