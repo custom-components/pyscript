@@ -20,13 +20,16 @@ WebhookMethod = Literal["GET", "HEAD", "POST", "PUT"]
 
 
 def service(
-    *service_name: str, supports_response: Literal["none", "only", "optional"] = "none"
+    *service_name: str,
+    supports_response: Literal["none", "only", "optional"] = "none",
+    description: str | dict | None = None,
 ) -> Callable[..., Any]:
     """Register the wrapped function as a Home Assistant service.
 
     Args:
         service_name: Optional ``DOMAIN.SERVICE`` aliases; defaults to ``pyscript.<function>``.
         supports_response: Advertised response mode (``"none"``, ``"only"``, or ``"optional"``).
+        description: Plain text or a service description dictionary; overrides the docstring.
     """
     ...
 

@@ -95,7 +95,10 @@ class ServiceDecorator(RequestResponseDecorator):
     name = "service"
     args_schema = vol.Schema(vol.All(vol.Length(max=1), service_validator))
     kwargs_schema = vol.Schema(
-        {vol.Optional("supports_response", default=SupportsResponse.NONE): vol.Coerce(SupportsResponse)}
+        {
+            vol.Optional("supports_response", default=SupportsResponse.NONE): vol.Coerce(SupportsResponse),
+            vol.Optional("description"): vol.Any(str, dict, None),
+        }
     )
 
     # @service is only applied to functions
@@ -139,11 +142,15 @@ class ServiceDecorator(RequestResponseDecorator):
         params = [arg.arg for arg in args.args + args.kwonlyargs if arg.arg not in call_added]
         required = {name for name in params if name not in defaults}
 
-        desc = ast.get_docstring(ast_funcdef)
-        if desc is None or desc == "":
-            desc = f"pyscript function {ast_funcdef.name}()"
-        desc = desc.lstrip(" \n\r")
-        if desc.startswith("yaml"):
+        description = self.kwargs.get("description")
+        desc = description
+        if description is None:
+            desc = (ast.get_docstring(ast_funcdef) or f"pyscript function {ast_funcdef.name}()").lstrip(
+                " \n\r"
+            )
+        if isinstance(desc, dict):
+            self.description = desc
+        elif description is None and desc.startswith("yaml"):
             try:
                 desc = desc[4:].lstrip(" \n\r")
                 file_desc = io.StringIO(desc)
