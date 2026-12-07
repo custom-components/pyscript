@@ -110,7 +110,7 @@ def func_startup_sync(trigger_type=None, trigger_time=None):
 trig_list = ["pyscript.var1 == '100'", "pyscript.var1 == '1'"]
 @state_trigger(*trig_list)
 @once
-def func1():
+def func1(**kwargs):
     global seq_num
 
     seq_num += 1
@@ -118,7 +118,7 @@ def func1():
 
 @state_trigger("pyscript.var1 == '2'")
 @twice
-def func2():
+def func2(**kwargs):
     global seq_num
 
     seq_num += 1
@@ -130,7 +130,7 @@ def func2():
 @once
 @once
 @once
-def func3():
+def func3(**kwargs):
     global seq_num
 
     seq_num += 1
@@ -148,7 +148,7 @@ def repeat(num_times):
     return decorator_repeat
 
 @repeat(3)
-def func4():
+def func4(**kwargs):
     global seq_num
 
     seq_num += 1
@@ -162,7 +162,7 @@ def func5(value=None):
     pyscript.done = [seq_num, int(value)]
 
     @add_startup_trig
-    def startup_test():
+    def startup_test(**kwargs):
         global seq_num
 
         seq_num += 1
@@ -179,7 +179,7 @@ def add_state_trig(value):
 @add_state_trig(6)              # same as @state_trigger("pyscript.var1 == '6'")
 @add_state_trig(8)              # same as @state_trigger("pyscript.var1 == '8'")
 @state_trigger("pyscript.var1 == '10'")
-def func6(value):
+def func6(value, **kwargs):
     global seq_num
 
     seq_num += 1
@@ -227,8 +227,8 @@ def func6(value):
 
 
 @pytest.mark.asyncio
-async def test_ignored_kwargs_warning(hass, pyscript, caplog):
-    """Unexpected kwargs named in TRIGGER_KWARGS are still ignored, with a deprecation warning once per function."""
+async def test_unexpected_trigger_kwargs_raise_typeerror(hass, pyscript, caplog):
+    """Unexpected kwargs named in the former TRIGGER_KWARGS raise TypeError."""
     await pyscript.start("""
 def once(func):
     def wrapper(*args, **kwargs):
@@ -238,37 +238,22 @@ def once(func):
 @state_trigger("pyscript.door")
 @once
 def door_changed():
-    # redefined on every call, but warns only once
-    @once
-    def door_log():
-        pass
-    door_log(value=pyscript.door)
     pyscript.done = f"door {pyscript.door}"
+
+@state_trigger("pyscript.door")
+@once
+def door_changed_kwargs(**kwargs):
+    pyscript.done = f"door_kwargs {pyscript.door}"
 
 def notify(message, title="pyscript"):
     return f"{title}: {message}"
 
-# a plain call at load time, no trigger involved
-assert notify("door open", topic="alerts") == "pyscript: door open"
-
-@service
-def plain_service():
-    pyscript.done = "plain_service ran"
+try:
+    notify("door open", topic="alerts")
+    assert False, "expected TypeError"
+except TypeError as exc:
+    assert "got an unexpected keyword argument 'topic'" in str(exc)
 """)
-    for state in ("open", "closed"):
-        hass.states.async_set("pyscript.door", state)
-        await pyscript.wait_done(f"door {state}")
-    await hass.services.async_call("pyscript", "plain_service", {}, blocking=True)
-    await pyscript.wait_done("plain_service ran")
-
-    warnings = sorted(rec.getMessage() for rec in caplog.records if "doesn't declare" in rec.getMessage())
-    hint = (
-        "they are ignored for now, but this will raise TypeError in a future release; declare them or "
-        "add **kwargs (see https://github.com/custom-components/pyscript/issues/905)"
-    )
-    assert warnings == [
-        "door_changed() was called with keyword arguments it doesn't declare: context, old_value, "
-        f"trigger_type, value, var_name; {hint}",
-        f"door_log() was called with keyword arguments it doesn't declare: value; {hint}",
-        f"notify() was called with keyword arguments it doesn't declare: topic; {hint}",
-    ]
+    hass.states.async_set("pyscript.door", "open")
+    await pyscript.wait_done("door_kwargs open")
+    await pyscript.wait_exception(TypeError, match="door_changed() got an unexpected keyword argument")
