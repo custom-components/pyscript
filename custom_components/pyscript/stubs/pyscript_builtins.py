@@ -10,7 +10,7 @@ from __future__ import annotations
 from asyncio import Task
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar, overload
 
 from homeassistant.core import HomeAssistant
 
@@ -18,20 +18,68 @@ hass: HomeAssistant
 
 WebhookMethod = Literal["GET", "HEAD", "POST", "PUT"]
 
+_F = TypeVar("_F", bound=Callable[..., Any])
 
-def service(
-    *service_name: str,
-    supports_response: Literal["none", "only", "optional"] = "none",
-    description: str | dict | None = None,
-) -> Callable[..., Any]:
-    """Register the wrapped function as a Home Assistant service.
 
-    Args:
-        service_name: Optional ``DOMAIN.SERVICE`` aliases; defaults to ``pyscript.<function>``.
-        supports_response: Advertised response mode (``"none"``, ``"only"``, or ``"optional"``).
-        description: Plain text or a service description dictionary; overrides the docstring.
-    """
-    ...
+class _service:
+    """``@service`` decorator, which also provides ``service.call()`` and ``service.has_service()``."""
+
+    @overload
+    def __call__(self, func: _F, /) -> _F: ...
+
+    @overload
+    def __call__(
+        self,
+        *service_name: str,
+        supports_response: Literal["none", "only", "optional"] = "none",
+        description: str | dict | None = None,
+    ) -> Callable[[_F], _F]: ...
+
+    def __call__(
+        self, *service_name: Any, supports_response: Any = "none", description: str | dict | None = None
+    ) -> Any:
+        """Register the wrapped function as a Home Assistant service.
+
+        Args:
+            service_name: Optional ``DOMAIN.SERVICE`` aliases; defaults to ``pyscript.<function>``.
+            supports_response: Advertised response mode (``"none"``, ``"only"``, or ``"optional"``).
+            description: Plain text or a service description dictionary; overrides the docstring.
+        """
+        ...
+
+    @staticmethod
+    def call(
+        domain: str,
+        name: str,
+        /,
+        *,
+        blocking: bool = False,
+        return_response: bool = False,
+        **kwargs: Any,
+    ) -> Any:
+        """Call the Home Assistant service ``domain.name``.
+
+        Args:
+            domain: Service domain, e.g. ``"light"``.
+            name: Service name, e.g. ``"turn_on"``.
+            blocking: Wait for the service to finish.
+            return_response: Return the service's response; this also waits for the service to finish.
+            **kwargs: Service data.
+        """
+        ...
+
+    @staticmethod
+    def has_service(domain: str, name: str) -> bool:
+        """Return whether the service ``domain.name`` exists.
+
+        Args:
+            domain: Service domain.
+            name: Service name.
+        """
+        ...
+
+
+service = _service()
 
 
 def state_trigger(
