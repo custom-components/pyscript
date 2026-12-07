@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 import glob
+import ipaddress
 import json
 import logging
 import os
@@ -67,7 +68,9 @@ PYSCRIPT_SCHEMA = vol.All(
         {
             vol.Optional(CONF_ALLOW_ALL_IMPORTS, default=False): cv.boolean,
             vol.Optional(CONF_HASS_IS_GLOBAL, default=False): cv.boolean,
-            vol.Optional(CONF_JUPYTER_BIND_ADDRESS): cv.string,
+            vol.Optional(CONF_JUPYTER_BIND_ADDRESS): vol.All(
+                cv.string, vol.Coerce(ipaddress.ip_address, msg="expected an IP address"), vol.Coerce(str)
+            ),
         },
         extra=vol.ALLOW_EXTRA,
     ),

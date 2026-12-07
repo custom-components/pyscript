@@ -16,7 +16,7 @@ import pytest
 from custom_components.pyscript import decorator_abc
 from custom_components.pyscript.const import DOMAIN, FOLDER
 from custom_components.pyscript.function import Function
-from custom_components.pyscript.jupyter_kernel import DEFAULT_BIND_ADDRESS, ZmqSocket
+from custom_components.pyscript.jupyter_kernel import DEFAULT_BIND_ADDRESS, Kernel, ZmqSocket
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
 from homeassistant.setup import async_setup_component
 
@@ -616,3 +616,20 @@ async def test_jupyter_kernel_bind_address(hass, caplog, socket_enabled, config,
     assert set(hosts) == {expected_host}
 
     await shutdown(sock)
+
+
+@pytest.mark.asyncio
+async def test_jupyter_kernel_bind_error_logged(caplog):
+    """Test the last bind error is logged when no port can be bound."""
+    kernel = Kernel.__new__(Kernel)
+    kernel.avail_port = 50321
+    kernel.bind_address = "192.0.2.1"
+
+    with patch(
+        "custom_components.pyscript.jupyter_kernel.asyncio.start_server",
+        side_effect=OSError(99, "Cannot assign requested address"),
+    ):
+        assert await kernel.start_one_server(None) == (None, None)
+
+    assert "unable to find an available port from 50321 to 52368 on 192.0.2.1" in caplog.text
+    assert "Cannot assign requested address" in caplog.text

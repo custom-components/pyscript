@@ -770,16 +770,20 @@ class Kernel:
     async def start_one_server(self, callback):
         """Start a server by finding an available port."""
         first_port = self.avail_port
+        last_err = None
         for _ in range(2048):
             try:
                 server = await asyncio.start_server(callback, self.bind_address, self.avail_port)
                 return server, self.avail_port
-            except OSError:
+            except OSError as exc:
+                last_err = exc
                 self.avail_port += 1
         _LOGGER.error(
-            "unable to find an available port from %d to %d",
+            "unable to find an available port from %d to %d on %s: %s",
             first_port,
             self.avail_port - 1,
+            self.bind_address,
+            last_err,
         )
         return None, None
 

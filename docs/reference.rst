@@ -38,12 +38,17 @@ logged; please remove it.
 By default the Jupyter kernel listens for connections on all network interfaces (``0.0.0.0``).
 The optional ``jupyter_bind_address`` setting selects the address the kernel's TCP servers bind to.
 For example, if Jupyter runs on the same host as Home Assistant, you can restrict the kernel to
-local connections. This setting can be added via yaml even if you used the UI to configure pyscript:
+local connections. The value must be an IP address. This setting can be added via yaml even if you
+used the UI to configure pyscript:
 
 .. code:: yaml
 
    pyscript:
      jupyter_bind_address: 127.0.0.1
+
+Note that ``127.0.0.1`` only works when Jupyter runs directly on the Home Assistant host. It does
+not work when Jupyter runs on another machine or in another container or add-on (such as the
+JupyterLab add-on), since those connect over the network and can't reach the loopback address.
 
 It is recommended you put your pyscript configuration its own ``yaml`` file in the ``pyscript``
 folder. That way changes to the file will be automatically detected and will trigger a reload,
