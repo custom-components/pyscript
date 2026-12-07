@@ -30,6 +30,7 @@ _LOGGER = logging.getLogger(LOGGER_PATH + ".jupyter_kernel")
 # Globals:
 
 DELIM = b"<IDS|MSG>"
+DEFAULT_BIND_ADDRESS = "0.0.0.0"
 
 
 def msg_id():
@@ -190,9 +191,10 @@ class ZmqSocket:
 class Kernel:
     """Define a Jupyter Kernel class."""
 
-    def __init__(self, config, ast_ctx, global_ctx, global_ctx_name):
+    def __init__(self, config, ast_ctx, global_ctx, global_ctx_name, bind_address=None):
         """Initialize a Kernel object, one instance per session."""
         self.config = config.copy()
+        self.bind_address = bind_address or DEFAULT_BIND_ADDRESS
         self.global_ctx = global_ctx
         self.global_ctx_name = global_ctx_name
         self.ast_ctx = ast_ctx
@@ -770,7 +772,7 @@ class Kernel:
         first_port = self.avail_port
         for _ in range(2048):
             try:
-                server = await asyncio.start_server(callback, "0.0.0.0", self.avail_port)
+                server = await asyncio.start_server(callback, self.bind_address, self.avail_port)
                 return server, self.avail_port
             except OSError:
                 self.avail_port += 1

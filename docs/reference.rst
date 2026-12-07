@@ -35,6 +35,16 @@ The ``legacy_decorators`` option has been removed together with the legacy decor
 subsystem. If it is still present in your configuration, it is ignored and an error is
 logged; please remove it.
 
+By default the Jupyter kernel listens for connections on all network interfaces (``0.0.0.0``).
+The optional ``jupyter_bind_address`` setting selects the address the kernel's TCP servers bind to.
+For example, if Jupyter runs on the same host as Home Assistant, you can restrict the kernel to
+local connections. This setting can be added via yaml even if you used the UI to configure pyscript:
+
+.. code:: yaml
+
+   pyscript:
+     jupyter_bind_address: 127.0.0.1
+
 It is recommended you put your pyscript configuration its own ``yaml`` file in the ``pyscript``
 folder. That way changes to the file will be automatically detected and will trigger a reload,
 which includes rereading the configuration parameters:

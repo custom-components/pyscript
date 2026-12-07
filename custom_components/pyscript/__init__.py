@@ -36,6 +36,7 @@ from homeassistant.loader import bind_hass
 from .const import (
     CONF_ALLOW_ALL_IMPORTS,
     CONF_HASS_IS_GLOBAL,
+    CONF_JUPYTER_BIND_ADDRESS,
     CONF_LEGACY_DECORATORS,
     CONFIG_ENTRY,
     CONFIG_ENTRY_OLD,
@@ -66,6 +67,7 @@ PYSCRIPT_SCHEMA = vol.All(
         {
             vol.Optional(CONF_ALLOW_ALL_IMPORTS, default=False): cv.boolean,
             vol.Optional(CONF_HASS_IS_GLOBAL, default=False): cv.boolean,
+            vol.Optional(CONF_JUPYTER_BIND_ADDRESS): cv.string,
         },
         extra=vol.ALLOW_EXTRA,
     ),
@@ -405,7 +407,8 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
         ast_ctx = AstEval(global_ctx_name, global_ctx)
         Function.install_ast_funcs(ast_ctx)
-        kernel = Kernel(call.data, ast_ctx, global_ctx, global_ctx_name)
+        bind_address = hass.data[DOMAIN][CONFIG_ENTRY].data.get(CONF_JUPYTER_BIND_ADDRESS)
+        kernel = Kernel(call.data, ast_ctx, global_ctx, global_ctx_name, bind_address=bind_address)
         await kernel.session_start()
 
         # older kernels look for this state var

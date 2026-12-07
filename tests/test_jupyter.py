@@ -16,7 +16,7 @@ import pytest
 from custom_components.pyscript import decorator_abc
 from custom_components.pyscript.const import DOMAIN, FOLDER
 from custom_components.pyscript.function import Function
-from custom_components.pyscript.jupyter_kernel import ZmqSocket
+from custom_components.pyscript.jupyter_kernel import DEFAULT_BIND_ADDRESS, ZmqSocket
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
 from homeassistant.setup import async_setup_component
 
@@ -108,7 +108,7 @@ IO_pub_msgs = {}
 PORT_NAMES = ["hb_port", "stdin_port", "shell_port", "iopub_port", "control_port"]
 
 
-async def setup_script(hass, now, source, no_connect=False):
+async def setup_script(hass, now, source, no_connect=False, config=None):
     """Initialize and load the given pyscript."""
 
     conf_dir = hass.config.path(FOLDER)
@@ -137,7 +137,10 @@ async def setup_script(hass, now, source, no_connect=False):
         patch("custom_components.pyscript.global_ctx.open", mock_open),
         patch("custom_components.pyscript.decorator_abc.dt_now", return_value=now),
         patch("custom_components.pyscript.open", mock_open),
-        patch("homeassistant.config.load_yaml_config_file", return_value={}),
+        patch(
+            "homeassistant.config.load_yaml_config_file",
+            return_value={DOMAIN: config} if config else {},
+        ),
         patch(
             "custom_components.pyscript.install_requirements",
             return_value=None,
@@ -149,7 +152,7 @@ async def setup_script(hass, now, source, no_connect=False):
     ):
         mock_isfile.side_effect = isfile_side_effect
         mock_glob.side_effect = glob_side_effect
-        assert await async_setup_component(hass, "pyscript", {DOMAIN: {}})
+        assert await async_setup_component(hass, "pyscript", {DOMAIN: config or {}})
 
     #
     # I'm not sure how to run the mock all the time, so just force the dt_now()
@@ -590,3 +593,26 @@ async def test_jupyter_kernel_no_connection_timeout(hass, caplog, socket_enabled
     await Function.waiter_sync()
     await Function.waiter_stop()
     await Function.reaper_stop()
+
+
+@pytest.mark.parametrize(
+    ("config", "expected_host"),
+    [
+        ({}, DEFAULT_BIND_ADDRESS),
+        ({"jupyter_bind_address": "127.0.0.1"}, "127.0.0.1"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_jupyter_kernel_bind_address(hass, caplog, socket_enabled, config, expected_host):
+    """Test the Jupyter kernel servers listen on the configured address."""
+    start_server = asyncio.start_server
+    with patch(
+        "custom_components.pyscript.jupyter_kernel.asyncio.start_server", side_effect=start_server
+    ) as mock_start_server:
+        sock, _ = await setup_script(hass, [dt(2020, 7, 1, 11, 0, 0, 0)], "", config=config)
+
+    hosts = [call.args[1] for call in mock_start_server.call_args_list]
+    assert len(hosts) >= len(PORT_NAMES)
+    assert set(hosts) == {expected_host}
+
+    await shutdown(sock)
