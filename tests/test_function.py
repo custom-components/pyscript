@@ -843,6 +843,156 @@ def func1(value=None, /, **kwargs):
 
 
 @pytest.mark.asyncio
+async def test_state_trigger_watch_undefined_is_none(pyscript):
+    """With watch, undefined variables, attributes and .old in the expression are None, as without watch."""
+    pyscript.hass.states.async_set("pyscript.var1", "off")
+    pyscript.hass.states.async_set("pyscript.var2", "off")
+    pyscript.hass.states.async_set("pyscript.var3", "0", {"attr1": 1})
+    await pyscript.start(
+        """
+@state_trigger(
+    "pyscript.var1 == 'on' and pyscript.var1.old == 'off'",
+    "pyscript.var2 == 'on' and pyscript.var2.old == 'off'",
+    watch=["pyscript.var1", "pyscript.var2"],
+)
+def func1(var_name=None):
+    pyscript.done = var_name
+
+@state_trigger(
+    "pyscript.var4 == '1'"
+    " and pyscript.nonexist is None and pyscript.nonexist.attr1 is None"
+    " and pyscript.var3.noattr is None"
+    " and pyscript.var3.old is None and pyscript.var3.old.attr1 is None",
+    watch=["pyscript.var4"],
+)
+def func2(var_name=None):
+    pyscript.done2 = var_name
+"""
+    )
+
+    pyscript.hass.states.async_set("pyscript.var2", "on")
+    await pyscript.wait_done("pyscript.var2")
+
+    # the expressions are joined with any(), so a change of pyscript.var1 reads pyscript.var2.old too
+    pyscript.hass.states.async_set("pyscript.var1", "on")
+    await pyscript.wait_done("pyscript.var1")
+
+    # pyscript.var1.old is None for a change of pyscript.var2, so going off doesn't run func1
+    pyscript.hass.states.async_set("pyscript.var2", "off")
+    pyscript.hass.states.async_set("pyscript.var2", "on")
+    await pyscript.wait_done("pyscript.var2")
+
+    pyscript.hass.states.async_set("pyscript.var4", "1")
+    await pyscript.wait_done2("pyscript.var4")
+
+
+@pytest.mark.asyncio
+async def test_state_trigger_watch_undefined_is_none_on_start(pyscript):
+    """With watch, the state_check_now check also gives undefined names as None."""
+    pyscript.hass.states.async_set("pyscript.var1", "on")
+    await pyscript.start(
+        """
+@state_trigger(
+    "pyscript.var1 == 'on' and pyscript.var1.old is None and pyscript.nonexist is None",
+    watch=["pyscript.var1"],
+    state_check_now=True,
+)
+def func1(trigger_type=None, var_name=None):
+    pyscript.done = [trigger_type, var_name]
+"""
+    )
+
+    await pyscript.wait_done(["state", None])
+
+
+@pytest.mark.asyncio
+async def test_wait_until_watch_undefined_is_none(pyscript):
+    """task.wait_until with watch also gives undefined names as None."""
+    pyscript.hass.states.async_set("pyscript.var1", "off")
+    pyscript.hass.states.async_set("pyscript.var2", "on")
+    await pyscript.start(
+        """
+@time_trigger("startup")
+def func1():
+    res = task.wait_until(
+        state_trigger="pyscript.var1 == 'on' and pyscript.var2.old is None and pyscript.nonexist is None",
+        watch=["pyscript.var1"],
+        timeout=5,
+        __test_handshake__=["pyscript.done2", "ready"],
+    )
+    pyscript.done = [res["trigger_type"], res["var_name"]]
+"""
+    )
+
+    await pyscript.wait_done2("ready")
+    pyscript.hass.states.async_set("pyscript.var1", "on")
+    await pyscript.wait_done(["state", "pyscript.var1"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("watch", [True, False])
+async def test_state_trigger_method_calls(pyscript, watch):
+    """Methods called on state variables, attributes and globals, and functions, work in the expressions."""
+    pyscript.config = {DOMAIN: {"apps": {"app1": {"limit": 5}}}}
+    pyscript.yaml_config = {DOMAIN: {"apps": {"app1": {"limit": 5}}}}
+    pyscript.hass.states.async_set("pyscript.var1", "off", {"attr1": 1})
+    pyscript.hass.states.async_set("pyscript.mode", "AWAY", {"label": "Away", "modes": ["heat", "cool"]})
+    pyscript.hass.states.async_set("pyscript.num", "1.5")
+    watch_arg = ', watch=["pyscript.var1"]' if watch else ""
+    pyscript.add_file(
+        "apps/app1.py",
+        f"""
+@state_trigger(
+    "pyscript.var1 == 'on' and pyscript.var1.old == 'off' and pyscript.var1.old.attr1 == 1"
+    " and pyscript.var1.upper() == 'ON' and pyscript.var1.old.upper() == 'OFF'"
+    " and state.get('pyscript.mode') == 'AWAY'"
+    " and pyscript.mode.lower() == 'away' and pyscript.mode.label.lower() == 'away'"
+    " and pyscript.mode.modes.count('heat') == 1 and pyscript.num.as_float() == 1.5"
+    " and pyscript.app_config['limit'] == 5 and pyscript.app_config.get('limit') == 5"{watch_arg}
+)
+@state_active("pyscript.mode.lower() == 'away' and state.get('pyscript.mode') == 'AWAY'")
+def func1(var_name=None):
+    pyscript.done = var_name
+""",
+    )
+    await pyscript.start()
+
+    pyscript.hass.states.async_set("pyscript.var1", "on", {"attr1": 2})
+    await pyscript.wait_done("pyscript.var1")
+
+
+@pytest.mark.asyncio
+async def test_state_trigger_watch_method_check_on_start(pyscript):
+    """With watch, the state_check_now check can call a method on a watched variable."""
+    pyscript.hass.states.async_set("pyscript.var1", "ON")
+    await pyscript.start(
+        """
+@state_trigger("pyscript.var1.lower() == 'on'", watch=["pyscript.var1"], state_check_now=True)
+def func1(trigger_type=None):
+    pyscript.done = trigger_type
+"""
+    )
+
+    await pyscript.wait_done("state")
+
+
+@pytest.mark.asyncio
+async def test_state_trigger_attribute_method_change(pyscript):
+    """A change of an attribute that a method is called on evaluates the expression."""
+    pyscript.hass.states.async_set("pyscript.var1", "x", {"label": "Home"})
+    await pyscript.start(
+        """
+@state_trigger("pyscript.var1.label.lower() == 'away'")
+def func1(var_name=None):
+    pyscript.done = var_name
+"""
+    )
+
+    pyscript.hass.states.async_set("pyscript.var1", "x", {"label": "Away"})
+    await pyscript.wait_done("pyscript.var1")
+
+
+@pytest.mark.asyncio
 async def test_time_active_hold_off_send_last(hass):
     """Test hold_off_send_last runs with the latest suppressed trigger data."""
     notify_q = asyncio.Queue(0)

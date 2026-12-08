@@ -2652,6 +2652,11 @@ class AstEval:
         if cls_name == "Name":
             names.add(arg.id)
             return
+        if cls_name == "Call" and isinstance(arg.func, ast.Attribute):
+            # a method call reads the object it's called on, not a variable named after the method
+            for child in [arg.func.value, *arg.args, *arg.keywords]:
+                await self.get_names_set(child, names, nonlocal_names, global_names, local_names, inner_free)
+            return
         if cls_name == "Nonlocal" and nonlocal_names is not None:
             for var_name in arg.names:
                 nonlocal_names.add(var_name)
