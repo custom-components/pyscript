@@ -148,6 +148,8 @@ log.info(f"BOTCH shouldn't load {__name__}")
         mock_isfile.side_effect = isfile_side_effect
         mock_glob.side_effect = glob_side_effect
         assert await async_setup_component(hass, "pyscript", {DOMAIN: conf})
+        await hass.async_start()
+        await hass.async_block_till_done()
 
         notify_q = asyncio.Queue(0)
 
