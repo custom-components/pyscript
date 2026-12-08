@@ -19,7 +19,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.json import json_dumps
 
-from ..decorator_abc import DispatchData, TriggerDecorator
+from ..decorator_abc import DispatchData, TriggerDecorator, WaitUntilDecorator
 from .base import AutoKwargsDecorator, ExpressionDecorator, RequestResponseDecorator
 
 _LOGGER = logging.getLogger(__name__)
@@ -89,7 +89,7 @@ class _WebhookDecoratorBase(TriggerDecorator, ExpressionDecorator, AutoKwargsDec
         )
 
 
-class WebhookTriggerDecorator(_WebhookDecoratorBase):
+class WebhookTriggerDecorator(_WebhookDecoratorBase, WaitUntilDecorator):
     """Implementation for @webhook_trigger."""
 
     name = "webhook_trigger"

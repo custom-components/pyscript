@@ -257,6 +257,10 @@ class TriggerDecorator(Decorator, ABC):
         await self.dm.dispatch(data)
 
 
+class WaitUntilDecorator(TriggerDecorator, ABC):
+    """Trigger decorator that task.wait_until() accepts; it rejects every other decorator."""
+
+
 class TriggerHandlerDecorator(Decorator, ABC):
     """Base class for trigger handler decorators."""
 

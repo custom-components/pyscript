@@ -604,6 +604,16 @@ async def test_wait_until_rejects_unknown_arguments(hass):
 
 
 @pytest.mark.asyncio
+async def test_wait_until_rejects_unsupported_decorators(hass):
+    """task.wait_until should reject triggers that aren't WaitUntilDecorator subclasses."""
+    DecoratorManager.hass = hass
+    set_registry_decorators({ResultTrigger.name: ResultTrigger})
+
+    with pytest.raises(TypeError, match=r"task.wait_until\(\) doesn't support result_trigger"):
+        await DecoratorRegistry.wait_until(DummyAstCtx(), result_trigger="anything")
+
+
+@pytest.mark.asyncio
 async def test_wait_until_ignores_dispatch_after_completion(hass):
     """Repeated dispatches after completion should be ignored."""
     DecoratorManager.hass = hass

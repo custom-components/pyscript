@@ -17,8 +17,8 @@ from .decorator_abc import (
     DecoratorManager,
     DecoratorManagerStatus,
     DispatchData,
-    TriggerDecorator,
     TriggerHandlerDecorator,
+    WaitUntilDecorator,
 )
 from .eval import AstEval, EvalFunc, EvalFuncVar
 from .function import Function
@@ -132,10 +132,10 @@ class DecoratorRegistry:
         found_args.add("__test_handshake__")
 
         for dec_name, dec_class in cls._decorators.items():
-            if not issubclass(dec_class, TriggerDecorator):
-                continue
             if dec_name not in func_args:
                 continue
+            if not issubclass(dec_class, WaitUntilDecorator):
+                raise TypeError(f"task.wait_until() doesn't support {dec_name}")
 
             dec_args = kwargs[dec_name]
             if not isinstance(dec_args, list):

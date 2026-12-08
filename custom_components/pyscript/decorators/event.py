@@ -6,13 +6,13 @@ import voluptuous as vol
 
 from homeassistant.core import CALLBACK_TYPE, Event
 
-from ..decorator_abc import DispatchData, TriggerDecorator
+from ..decorator_abc import DispatchData, WaitUntilDecorator
 from .base import ExpressionDecorator
 
 _LOGGER = logging.getLogger(__name__)
 
 
-class EventTriggerDecorator(TriggerDecorator, ExpressionDecorator):
+class EventTriggerDecorator(WaitUntilDecorator, ExpressionDecorator):
     """Implementation for @event_trigger."""
 
     name = "event_trigger"
