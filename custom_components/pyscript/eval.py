@@ -300,7 +300,11 @@ class _LocalSymTable(MutableMapping[str, Any]):
         if key in self.assigned:
             return self.assigned[key]
         val = self.sym_table[key]
-        return val.get() if isinstance(val, EvalLocalVar) else val
+        if isinstance(val, EvalLocalVar):
+            if not val.is_defined():
+                raise UnboundLocalError(unbound_local_msg(key))
+            return val.get()
+        return val
 
     def __setitem__(self, key: str, value: Any) -> None:
         """Record an assignment made by exec() without mutating sym_table."""

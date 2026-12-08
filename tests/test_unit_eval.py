@@ -2591,7 +2591,13 @@ def outer():
     i = 3
 outer()
 """,
-        ED(NameError, "name 'i' is not defined", lineno=5, col_offset=4, end_col_offset=16),
+        ED(
+            UnboundLocalError,
+            "cannot access local variable 'i' where it is not associated with a value",
+            lineno=5,
+            col_offset=4,
+            end_col_offset=16,
+        ),
     ],
     [
         """
