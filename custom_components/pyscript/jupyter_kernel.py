@@ -30,6 +30,7 @@ _LOGGER = logging.getLogger(LOGGER_PATH + ".jupyter_kernel")
 # Globals:
 
 DELIM = b"<IDS|MSG>"
+DEFAULT_BIND_ADDRESS = "0.0.0.0"
 
 
 def msg_id():
@@ -190,9 +191,10 @@ class ZmqSocket:
 class Kernel:
     """Define a Jupyter Kernel class."""
 
-    def __init__(self, config, ast_ctx, global_ctx, global_ctx_name):
+    def __init__(self, config, ast_ctx, global_ctx, global_ctx_name, bind_address=None):
         """Initialize a Kernel object, one instance per session."""
         self.config = config.copy()
+        self.bind_address = bind_address or DEFAULT_BIND_ADDRESS
         self.global_ctx = global_ctx
         self.global_ctx_name = global_ctx_name
         self.ast_ctx = ast_ctx
@@ -768,16 +770,20 @@ class Kernel:
     async def start_one_server(self, callback):
         """Start a server by finding an available port."""
         first_port = self.avail_port
+        last_err = None
         for _ in range(2048):
             try:
-                server = await asyncio.start_server(callback, "0.0.0.0", self.avail_port)
+                server = await asyncio.start_server(callback, self.bind_address, self.avail_port)
                 return server, self.avail_port
-            except OSError:
+            except OSError as exc:
+                last_err = exc
                 self.avail_port += 1
         _LOGGER.error(
-            "unable to find an available port from %d to %d",
+            "unable to find an available port from %d to %d on %s: %s",
             first_port,
             self.avail_port - 1,
+            self.bind_address,
+            last_err,
         )
         return None, None
 

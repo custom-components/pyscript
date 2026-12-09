@@ -17,6 +17,7 @@ ATTR_VERSION = "version"
 CONF_ALLOW_ALL_IMPORTS = "allow_all_imports"
 CONF_HASS_IS_GLOBAL = "hass_is_global"
 CONF_INSTALLED_PACKAGES = "_installed_packages"
+CONF_JUPYTER_BIND_ADDRESS = "jupyter_bind_address"
 # removed option, only used to clean it from old configs
 CONF_LEGACY_DECORATORS = "legacy_decorators"
 

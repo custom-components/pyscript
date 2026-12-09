@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
+import voluptuous as vol
 
 from custom_components.pyscript import PYSCRIPT_SCHEMA, async_migrate_entry
 from custom_components.pyscript.const import (
@@ -388,3 +389,14 @@ async def test_migrate_entry_drops_legacy_decorators(hass):
     entry = MockConfigEntry(domain=DOMAIN, version=2, minor_version=1, data={})
     entry.add_to_hass(hass)
     assert not await async_migrate_entry(hass, entry)
+
+
+def test_schema_jupyter_bind_address():
+    """The jupyter_bind_address option must be an IP address and is stored as a string."""
+    assert "jupyter_bind_address" not in PYSCRIPT_SCHEMA({})
+    assert PYSCRIPT_SCHEMA({"jupyter_bind_address": "127.0.0.1"})["jupyter_bind_address"] == "127.0.0.1"
+    assert PYSCRIPT_SCHEMA({"jupyter_bind_address": "::1"})["jupyter_bind_address"] == "::1"
+
+    for bad_address in ("localhost", "127.0.0", "127.0.0.1:8123", ""):
+        with pytest.raises(vol.Invalid, match="expected an IP address"):
+            PYSCRIPT_SCHEMA({"jupyter_bind_address": bad_address})
