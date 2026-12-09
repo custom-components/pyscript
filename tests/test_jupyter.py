@@ -493,7 +493,8 @@ async def test_jupyter_kernel_port_close(hass, caplog, socket_enabled):
     except EOFError:
         pass
 
-    assert "signature mismatch: check_sig=" in caplog.text
+    assert "signature mismatch on a received message" in caplog.text
+    assert SECRET_KEY.decode("utf-8") not in caplog.text
 
 
 @pytest.mark.asyncio

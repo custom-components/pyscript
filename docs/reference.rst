@@ -172,7 +172,8 @@ Pyscript can generate IDE stubs describing dynamic helpers, discovered entities,
 your installation. Call the ``pyscript.generate_stubs`` service from Developer Tools -> Actions to
 build them. The generator copies the bundled ``pyscript_builtins.py`` and produces a
 ``pyscript_generated.py`` module under ``<config>/pyscript/modules/stubs``. Re-run the service whenever
-you add new Pyscript services or entities to keep the metadata up to date.
+you add new Pyscript services or entities to keep the metadata up to date. Only admin users can call
+this service.
 
 At runtime the interpreter ignores ``import`` statements whose top-level package is ``stubs``. That
 lets you safely add ``from stubs.pyscript_builtins import ...`` lines for type hints without affecting
@@ -190,7 +191,8 @@ Reloading Scripts
 -----------------
 
 Manually reloading scripts via the ``pyscript.reload`` service is no longer necessary starting
-in 1.2.0, since changes are automatically detected and a reload is triggered.
+in 1.2.0, since changes are automatically detected and a reload is triggered. Only admin users can
+call the ``pyscript.reload`` service.
 
 By default, calling the reload service only reloads scripts, apps, or modules that have changed since
 they were last loaded. A change means the script, app or module file contents or modification time

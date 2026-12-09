@@ -31,6 +31,7 @@ from homeassistant.core import Event as HAEvent, HomeAssistant, ServiceCall, Sup
 from homeassistant.exceptions import HomeAssistantError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.restore_state import DATA_RESTORE_STATE
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType, NoEventData
 from homeassistant.loader import bind_hass
 
@@ -61,6 +62,15 @@ from .stubs.generator import StubsGenerator
 from .task_functions import TaskFunctions
 
 _LOGGER = logging.getLogger(LOGGER_PATH)
+
+# pyscript's own services run code or change files, so only admin users can call them; their
+# fields aren't checked here, as before
+ADMIN_SERVICE_SCHEMA = vol.Schema({}, extra=vol.ALLOW_EXTRA)
+
+# the key protects the kernel's ports, so it can't be empty
+JUPYTER_KERNEL_START_SCHEMA = vol.Schema(
+    {vol.Required("key"): vol.All(cv.string, vol.Length(min=1))}, extra=vol.ALLOW_EXTRA
+)
 
 PYSCRIPT_SCHEMA = vol.All(
     cv.removed(CONF_LEGACY_DECORATORS, raise_if_present=False),
@@ -354,7 +364,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
         start_global_contexts(global_ctx_only=global_ctx_only)
 
-    hass.services.async_register(DOMAIN, SERVICE_RELOAD, reload_scripts_handler)
+    async_register_admin_service(hass, DOMAIN, SERVICE_RELOAD, reload_scripts_handler, ADMIN_SERVICE_SCHEMA)
 
     async def generate_stubs_service(call: ServiceCall) -> dict[str, Any]:
         """Generate pyscript IDE stub files."""
@@ -393,13 +403,20 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
         return result
 
-    hass.services.async_register(
-        DOMAIN, SERVICE_GENERATE_STUBS, generate_stubs_service, supports_response=SupportsResponse.ONLY
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_GENERATE_STUBS,
+        generate_stubs_service,
+        ADMIN_SERVICE_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
     )
 
     async def jupyter_kernel_start(call: ServiceCall) -> dict:
         """Handle Jupyter kernel start call."""
-        _LOGGER.debug("service call to jupyter_kernel_start: %s", call.data)
+        _LOGGER.debug(
+            "service call to jupyter_kernel_start: %s", {k: v for k, v in call.data.items() if k != "key"}
+        )
 
         global_ctx_name = GlobalContextMgr.new_name("jupyter_")
         global_ctx = GlobalContext(
@@ -426,10 +443,12 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         # newer kernels use the service response
         return {"ports": kernel.get_ports()}
 
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_JUPYTER_KERNEL_START,
         jupyter_kernel_start,
+        JUPYTER_KERNEL_START_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
 

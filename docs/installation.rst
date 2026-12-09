@@ -51,3 +51,5 @@ Install Jupyter Kernel
 Installing the Pyscript Jupyter kernel is optional but highly recommended.
 The steps to install and use it are in this
 `README <https://github.com/craigbarratt/hass-pyscript-jupyter/blob/master/README.md>`__.
+Only admin users can start a Jupyter kernel, so the kernel's long-lived access token must belong to
+an admin user.
