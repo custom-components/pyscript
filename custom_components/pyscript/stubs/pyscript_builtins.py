@@ -29,15 +29,21 @@ class _service:
 
     @overload
     def __call__(
-        self, *service_name: str, supports_response: Literal["none", "only", "optional"] = "none"
+        self,
+        *service_name: str,
+        supports_response: Literal["none", "only", "optional"] = "none",
+        description: str | dict | None = None,
     ) -> Callable[[_F], _F]: ...
 
-    def __call__(self, *service_name: Any, supports_response: Any = "none") -> Any:
+    def __call__(
+        self, *service_name: Any, supports_response: Any = "none", description: str | dict | None = None
+    ) -> Any:
         """Register the wrapped function as a Home Assistant service.
 
         Args:
             service_name: Optional ``DOMAIN.SERVICE`` aliases; defaults to ``pyscript.<function>``.
             supports_response: Advertised response mode (``"none"``, ``"only"``, or ``"optional"``).
+            description: Plain text or a service description dictionary; overrides the docstring.
         """
         ...
 

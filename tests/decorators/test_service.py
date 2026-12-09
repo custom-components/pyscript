@@ -42,7 +42,7 @@ def func2():
 
 @pytest.mark.asyncio
 async def test_service_description(pyscript, hass):
-    """Test service description defined in doc_string."""
+    """Test default, docstring, and explicit service descriptions."""
     await pyscript.start("""
 @service
 def func_no_doc_string(param1=None):
@@ -81,6 +81,26 @@ fields:
     example: 34
 \"\"\"
     pass
+
+def register_color(color):
+    @service(f"pyscript.text_{color}", description=f"yaml is plain text for {color}")
+    def text_color(level: int = 3):
+        \"\"\"Not the description.\"\"\"
+        pass
+
+    @service(
+        f"pyscript.schema_{color}",
+        description={"name": f"Set {color}", "description": f"Set the {color} level",
+                     "fields": {"level": {"example": 12}}},
+    )
+    def schema_color(level: int = 3):
+        \"\"\"yaml
+        description: Not the description.
+        \"\"\"
+        pass
+
+register_color("red")
+register_color("blue")
 """)
 
     integration = loader.Integration(
@@ -139,6 +159,27 @@ fields:
         "param1": {"description": "first argument", "example": 12},
         "param2": {"description": "second argument", "example": 34},
     }
+
+    for color in ("red", "blue"):
+        assert descriptions[f"text_{color}"]["description"] == f"yaml is plain text for {color}"
+        assert descriptions[f"text_{color}"]["fields"] == {
+            "level": {"default": 3, "selector": {"number": {}}}
+        }
+        assert descriptions[f"schema_{color}"]["name"] == f"Set {color}"
+        assert descriptions[f"schema_{color}"]["description"] == f"Set the {color} level"
+        assert descriptions[f"schema_{color}"]["fields"] == {"level": {"example": 12}}
+
+
+@pytest.mark.asyncio
+async def test_service_invalid_description(pyscript):
+    """Reject descriptions that aren't strings or dictionaries."""
+    await pyscript.start("""
+@service(description=123)
+def invalid_description():
+    pass
+""")
+
+    await pyscript.wait_exception(TypeError, match="keyword 'description'")
 
 
 @pytest.mark.asyncio

@@ -1385,8 +1385,8 @@ Notice that ``read_file()`` is called like a regular function, and it automatica
 ``task.executor``, which runs the compiled native Python function in a new thread, and
 then returns the result.
 
-@service(service_name, ..., supports_response="none")
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+@service(service_name, ..., supports_response="none", description=...)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The ``@service`` decorator causes the function to be registered as a service so it can be called
 externally. The string ``service_name`` argument is optional and defaults to ``"pyscript.FUNC_NAME"``,
@@ -1416,9 +1416,12 @@ parameter the function doesn't declare, or without a parameter that has no defau
 before the function runs, so a typo in a parameter name isn't silently ignored. Use the
 ``**kwargs`` argument declaration to accept any parameters.
 
-The ``doc_string`` (the string immediately after the function declaration) is used as the service
-description that appears in the Actions tab of the Developer Tools page. Unless it's a ``yaml``
-description (see below), the service fields are generated from the function's signature:
+The service description appears in the Actions tab of the Developer Tools page. By default, it
+comes from the ``doc_string`` (the string immediately after the function declaration). Pass
+``description=`` to override the docstring, for example with text computed when a service is
+defined inside another function. A string is treated as plain text; a dictionary uses the same
+structure as a ``yaml`` description (see below). Unless you supply a dictionary or use a ``yaml``
+docstring, the service fields are generated from the function's signature:
 
 - each parameter that can be passed by name is a field; positional-only parameters aren't, and
   neither are ``trigger_type`` and ``context``, which the service call sets itself
@@ -1454,7 +1457,7 @@ box ``transition`` and a toggle ``notify``, off by default.
 
 This is handy for simple services. The generated fields have no description, though; for field
 descriptions and examples, other inputs (eg: a list of options or an entity picker) or a target,
-use a ``yaml`` description instead.
+pass a description dictionary or use a ``yaml`` docstring.
 
 Alternatively, if the ``doc_string`` starts with ``yaml``, the rest of the string is used as a
 ``yaml`` service description. Here's the first example above, with a more detailed ``doc_string``
