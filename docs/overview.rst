@@ -33,7 +33,7 @@ Pyscript implements a Python interpreter using the AST parser output, in
 a fully async manner. That allows several of the "magic" features to be
 implemented in a seamless Pythonic manner, such as binding of variables
 to states and functions to services. Pyscript supports imports, although
-by default the valid import list is restricted for security reasons
+by default the valid import list is restricted
 (there is a configuration option ``allow_all_imports`` to allow all
 imports). Pyscript supports almost all Python language features except
 generator functions, ``yield``, and a few special class methods

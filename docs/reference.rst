@@ -2118,15 +2118,14 @@ Pyscript supports importing two types of packages or modules:
   directory.
 
 - Installed Python packages can be imported. By default, pyscript only allows a short list of Python
-  packages to be imported, for both security reasons and to reduce the risk that package functions
-  that block doing I/O are called.
+  packages to be imported, to reduce the risk that package functions that block doing I/O are called.
 
 The rest of this section discusses the second style - importing installed Python modules and packages.
 
 If you set the ``allow_all_imports`` configuration parameter, any available Python package can be
-imported. You should be cautious about setting this if you are going to install community pyscript
-code without inspecting it, since it could, for example, ``import os`` and call ``os.remove()``.
-However, if you are developing your own code then there is no issue with enabling all imports.
+imported. Pyscript doesn't sandbox scripts. A script, or a module it imports, can do anything Home
+Assistant itself can, whatever ``allow_all_imports`` is set to, so only install scripts you trust or
+have read.
 
 Pyscript code is run using an asynchronous interpreter, which allows it to run in the HASS main
 event loop. That allows many of the "magic" features to be implemented without the user having to
@@ -2514,10 +2513,11 @@ issue is almost certainly in your code, not pyscript.  You should review
 the `developer link <https://developers.home-assistant.io/docs/asyncio_blocking_operations/#open>`__ for
 a good summary of the numerous ways you can inadvently write pyscript code that blocks the main event loop.
 
-Currently built-in functions that do I/O, such as ``open``, ``read`` and ``write`` are not supported
-in pyscript to avoid I/O in the main event loop, and also to avoid security issues if people share pyscripts.
-Also, the ``print`` function only logs a message, rather than implements the real ``print`` features, such
-as specifying an output file handle.
+Currently built-in functions that do I/O, such as ``open``, are not supported in pyscript to avoid I/O
+in the main event loop. To read or write a file, use a ``@pyscript_executor`` function, which runs in a
+separate thread and can use ``open``. See the ``read_file`` example in
+`@pyscript_executor <#pyscript-executor>`__. Also, the ``print`` function only logs a message, rather
+than implements the real ``print`` features, such as specifying an output file handle.
 
 The ``task.executor`` function is a way to run a blocking function in a separate thread, so it doesn't
 stall the main event loop. It's a good way to run blocking code, but it's not as efficient as using
@@ -2776,10 +2776,9 @@ A handful of language features are not supported:
 - generator functions and the ``yield`` statement; these are difficult to implement in an interpreter.
   Generator expressions are supported (see above).
 - the ``match-case`` statement is not supported.
-- built-in functions that do I/O, such as ``open``, ``read``, and ``write`` are not supported to avoid
-  I/O in the main event loop, and also to avoid security issues if people share pyscripts. The ``print``
-  function only logs a message, rather than implements the real ``print`` features, such as specifying
-  an output file handle.
+- built-in functions that do I/O, such as ``open``, are not supported. To read or write a file, see
+  `Avoiding Event Loop I/O <#avoiding-event-loop-i-o>`__. The ``print`` function only logs a message,
+  rather than implements the real ``print`` features, such as specifying an output file handle.
 - The built-in function decorators (e.g., ``state_trigger``) aren't functions that can be called and used
   in-line like real Python decorators. However, you can define your own function decorators that
   could include those decorators on the inner functions they define.
