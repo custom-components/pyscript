@@ -2236,6 +2236,11 @@ any scope. Typically the closure function is returned, and the return value is a
 to a variable. If that variable is re-assigned or deleted, the trigger function will be
 destroyed.
 
+The factory can also be in a module (e.g., ``modules/my_triggers.py``). A trigger function created
+by a call from a script or app belongs to that script or app, so it is also stopped when that file is
+reloaded, even though the module itself is not. The same goes for a trigger function created while one
+of those trigger functions runs, or in a task the module code starts with ``task.create()``.
+
 Here's an example:
 
 .. code:: python

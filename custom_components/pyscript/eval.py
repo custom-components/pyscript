@@ -98,6 +98,7 @@ def ast_eval_exec_factory(ast_ctx, mode):
 
     async def eval_func(arg_str, eval_globals=None, eval_locals=None):
         eval_ast = AstEval(ast_ctx.name, ast_ctx.global_ctx)
+        eval_ast.owner_global_ctx = ast_ctx.owner_global_ctx
         eval_ast.parse(arg_str, f"{mode}()", mode=mode)
         eval_ast.local_sym_table = ast_ctx.local_sym_table
         if eval_globals is not None:
@@ -1056,6 +1057,9 @@ class AstEval:
         self.str = None
         self.ast = None
         self.global_ctx = global_ctx
+        # global_ctx switches while a call runs a function from another file; owner_global_ctx
+        # doesn't, so triggers created by that call are stopped when this context is reloaded
+        self.owner_global_ctx = global_ctx
         self.global_sym_table: SymTable = global_ctx.get_global_sym_table() if global_ctx else {}
         self.sym_table_stack: list[SymTable] = []
         self.sym_table = self.global_sym_table
@@ -1400,7 +1404,7 @@ class AstEval:
                     self.log_exception(e)
 
                 if len(dec_dm) > 0:
-                    await self.get_global_ctx().create_decorator_manager(dec_dm, self, func_var)
+                    await self.owner_global_ctx.create_decorator_manager(dec_dm, self, func_var)
         else:
             func_var = func
 
@@ -2867,6 +2871,7 @@ class AstEval:
     def set_global_ctx(self, global_ctx):
         """Set the global context."""
         self.global_ctx = global_ctx
+        self.owner_global_ctx = global_ctx
         if self.sym_table is self.global_sym_table:
             self.global_sym_table = global_ctx.get_global_sym_table()
             self.sym_table = self.global_sym_table
