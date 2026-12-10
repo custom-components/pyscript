@@ -10,7 +10,7 @@ import voluptuous as vol
 from homeassistant.helpers import config_validation as cv
 
 from ..decorator import WaitUntilDecoratorManager
-from ..decorator_abc import DecoratorManagerStatus, DispatchData, TriggerDecorator, TriggerHandlerDecorator
+from ..decorator_abc import DecoratorManagerStatus, DispatchData, TriggerHandlerDecorator, WaitUntilDecorator
 from ..state import STATE_VIRTUAL_ATTRS, State
 from .base import AutoKwargsDecorator, ExpressionDecorator, strip_trigger_expr
 
@@ -134,7 +134,7 @@ def _validate_state_trigger_args(args: list[Any]) -> list[str]:
     return normalized
 
 
-class StateTriggerDecorator(TriggerDecorator, ExpressionDecorator, AutoKwargsDecorator):
+class StateTriggerDecorator(WaitUntilDecorator, ExpressionDecorator, AutoKwargsDecorator):
     """Implementation for @state_trigger."""
 
     name = "state_trigger"

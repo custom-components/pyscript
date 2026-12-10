@@ -20,7 +20,7 @@ from homeassistant.util import dt as dt_util
 
 from .. import decorator_abc
 from ..decorator import WaitUntilDecoratorManager
-from ..decorator_abc import DecoratorManagerStatus, DispatchData, TriggerDecorator, TriggerHandlerDecorator
+from ..decorator_abc import DecoratorManagerStatus, DispatchData, TriggerHandlerDecorator, WaitUntilDecorator
 from .base import AutoKwargsDecorator
 
 _LOGGER = logging.getLogger(__name__)
@@ -437,7 +437,7 @@ class TimeActiveDecorator(TriggerHandlerDecorator, AutoKwargsDecorator):
             self._hold_off_task.cancel()
 
 
-class TimeTriggerDecorator(TriggerDecorator):
+class TimeTriggerDecorator(WaitUntilDecorator):
     """Implementation for @time_trigger."""
 
     name = "time_trigger"

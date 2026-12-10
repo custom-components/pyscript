@@ -604,6 +604,16 @@ async def test_wait_until_rejects_unknown_arguments(hass):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["sentence_trigger", "webhook_handler"])
+async def test_wait_until_rejects_unsupported_decorators(hass, name):
+    """task.wait_until should reject request/response triggers (#938)."""
+    DecoratorRegistry.init(hass)
+
+    with pytest.raises(TypeError, match=rf"task.wait_until\(\) doesn't support {name}"):
+        await DecoratorRegistry.wait_until(DummyAstCtx(), **{name: "anything"})
+
+
+@pytest.mark.asyncio
 async def test_wait_until_ignores_dispatch_after_completion(hass):
     """Repeated dispatches after completion should be ignored."""
     DecoratorManager.hass = hass
