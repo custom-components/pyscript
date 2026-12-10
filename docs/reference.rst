@@ -795,11 +795,28 @@ specification:
        """This function runs automatically once on startup or reload"""
        pass
 
-The function is not re-started after it returns, unless a reload occurs. Startup occurs when the
-``EVENT_HOMEASSISTANT_STARTED`` event is fired, which is after everything else is initialized and
-ready, so this function can call any services etc. A startup trigger can also occur after
-HASS is started when a new trigger function is defined (e.g., on reload, defined at run-time
-using inner function/closure, or interactively in Jupyter).
+The function is not re-started after it returns, unless a reload occurs. When Home Assistant starts,
+things happen in this order:
+
+1. Home Assistant starts setting up its integrations.
+2. pyscript is one of them. When it's set up, it loads your files and runs their top-level code. Other
+   integrations may still be setting up at that point, in no fixed order, so their entities and
+   services may not exist yet.
+3. Home Assistant finishes setting up its integrations, with a timeout of several minutes. An entity
+   whose device isn't ready yet has the state ``unavailable``.
+4. Home Assistant fires ``EVENT_HOMEASSISTANT_STARTED``.
+5. pyscript starts your triggers, and your ``@time_trigger`` and ``@time_trigger("startup")`` functions
+   run.
+
+So code that uses other integrations' entities or services belongs in a startup function, not at the
+top level of a file, even if it seems to work when you save the file. Even then, a device can take a
+while to come back, for example after a power outage, so its entities may stay ``unavailable`` or
+``unknown`` for a while. Startup code that reads them should allow for that, e.g., by waiting for a
+real value with ``task.wait_until()``, or by using a ``@state_trigger`` that runs when the value
+arrives.
+
+A startup trigger can also occur after HASS is started when a new trigger function is defined (e.g., on
+reload, defined at run-time using inner function/closure, or interactively in Jupyter).
 
 Similarly, the ``shutdown`` trigger occurs when the ``EVENT_HOMEASSISTANT_STOP`` event is fired,
 meaning HASS is shutting down. It also occurs whenever a trigger function is no longer referenced
