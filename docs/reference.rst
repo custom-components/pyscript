@@ -2728,9 +2728,10 @@ it doesn't faithfully mimic Python.  Here are some areas where pyscript differs 
 - A context manager's ``__exit__`` (or ``__aexit__``) is called when a task is cancelled, but returning
   a true value doesn't suppress ``CancelledError``, ``KeyboardInterrupt`` or ``SystemExit`` the way it
   does in Python. This ensures pyscript tasks can always be stopped.
-- ``except`` only catches exceptions derived from ``Exception``, so a task can always be cancelled:
-  ``except asyncio.CancelledError:``, ``except BaseException:`` and a bare ``except:`` never run when
-  a task is cancelled. ``finally`` does run, so put a cancelled task's cleanup there.
+- In pyscript, ``except`` only catches exceptions derived from ``Exception``. Cancelling a task raises
+  ``asyncio.CancelledError``, which isn't derived from ``Exception``. So when a task is cancelled,
+  ``except asyncio.CancelledError:``, ``except BaseException:`` and a bare ``except:`` don't run. A
+  ``finally`` block does run, so put a cancelled task's cleanup there.
 - ``StopIteration`` can be caught with ``except`` (e.g., ``except StopIteration as exc``, then ``exc.value``)
   and suppressed by a ``with`` statement (e.g., ``contextlib.suppress(StopIteration)``), as in Python, and
   an uncaught one is reported as ``StopIteration``. In a generator expression element, it gives
