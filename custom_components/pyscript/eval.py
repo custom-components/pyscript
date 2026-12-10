@@ -36,7 +36,7 @@ type SymTable = dict[str, Any]
 _LOGGER = logging.getLogger(LOGGER_PATH + ".eval")
 
 #
-# Built-ins to exclude to improve security or avoid i/o
+# Built-ins that pyscript code can't use, most because they would block the event loop
 #
 BUILTIN_EXCLUDE = {
     "breakpoint",
