@@ -2458,6 +2458,15 @@ func(a=2, trigger_type=1)
     ],
     [
         """
+def notify(message, title="pyscript"):
+    return f"{title}: {message}"
+
+notify("door open", topic="alerts")
+""",
+        ED(TypeError, "notify() got an unexpected keyword argument 'topic'", lineno=5, end_col_offset=35),
+    ],
+    [
+        """
 def f(x, z, /, y = 5):
     return x + y
 f(x=4, z=2)
