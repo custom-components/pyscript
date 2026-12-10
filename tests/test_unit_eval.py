@@ -19,8 +19,9 @@ from custom_components.pyscript.const import CONF_ALLOW_ALL_IMPORTS, CONFIG_ENTR
 from custom_components.pyscript.eval import AstEval, EvalExceptionFormatter
 from custom_components.pyscript.function import Function
 from custom_components.pyscript.global_ctx import GlobalContext, GlobalContextMgr
-from custom_components.pyscript.state import State
+from custom_components.pyscript.state import State, StateVal
 from custom_components.pyscript.task_functions import TaskFunctions
+from homeassistant.core import State as HassState
 
 evalTests = [
     ["1", 1],
@@ -635,6 +636,31 @@ chk
             {"attr1": 123, "attr2": "abc", "attr3": "def", "attr4": 987},
             {"attr2": 9.5, "attr3": "xyz"},
             "200",
+        ],
+    ],
+    # an entity attribute named like a virtual attribute, eg, a group's entity_id (#623)
+    [
+        """
+state.set("group.valves", "on", new_attributes={"entity_id": ["switch.a", "switch.b"], "order": 1})
+chk = [group.valves.entity_id, state.get("group.valves.entity_id")]
+chk.append(state.getattr(group.valves))
+chk.append(state.getattr("group.valves"))
+state.set("pyscript.valves_copy", group.valves)
+chk.append([pyscript.valves_copy, pyscript.valves_copy.entity_id, state.getattr("pyscript.valves_copy")])
+chk.append([type(group.valves.last_changed).__name__, group.valves.last_updated == group.valves.last_reported])
+# only the virtual attributes' values are kept, not the HA state, under a key attribute syntax can't reach
+core = vars(group.valves)["pyscript:core_state"]
+chk.append([hasattr(group.valves, "_core_state"), [type(val).__name__ for val in core]])
+chk
+""",
+        [
+            "group.valves",
+            "group.valves",
+            {"entity_id": ["switch.a", "switch.b"], "order": 1},
+            {"entity_id": ["switch.a", "switch.b"], "order": 1},
+            ["on", "pyscript.valves_copy", {"entity_id": ["switch.a", "switch.b"], "order": 1}],
+            ["datetime", True],
+            [False, ["str", "datetime", "datetime", "datetime"]],
         ],
     ],
     [
@@ -2708,6 +2734,29 @@ async def run_one_test_exception(test_data):
     assert formatted.end_col_offset == expect.end_col_offset, (
         f"invalid end column offset {formatted.end_col_offset} (expected {expect.end_col_offset}) for {source}"
     )
+
+
+@pytest.mark.asyncio
+async def test_state_val_global_completions(hass):
+    """Test completions of a global holding a StateVal list its entity and virtual attributes."""
+    hass.data[DOMAIN] = {CONFIG_ENTRY: MockConfigEntry(domain=DOMAIN, data={CONF_ALLOW_ALL_IMPORTS: False})}
+    Function.init(hass)
+    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
+    ast = AstEval("test", global_ctx=global_ctx)
+    attributes = {"entity_id": ["switch.a"], "order": 1}
+    global_ctx.global_sym_table["x"] = StateVal(HassState("group.valves", "on", attributes))
+
+    assert ast.completions("x.") == {
+        "x.entity_id",
+        "x.last_changed",
+        "x.last_reported",
+        "x.last_updated",
+        "x.order",
+    }
+    assert ast.completions("x.last_r") == {"x.last_reported"}
+    await Function.waiter_sync()
+    await Function.waiter_stop()
+    await Function.reaper_stop()
 
 
 @pytest.mark.asyncio

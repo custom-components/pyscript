@@ -11,7 +11,7 @@ from homeassistant.helpers import config_validation as cv
 
 from ..decorator import WaitUntilDecoratorManager
 from ..decorator_abc import DecoratorManagerStatus, DispatchData, TriggerHandlerDecorator, WaitUntilDecorator
-from ..state import STATE_VIRTUAL_ATTRS, State
+from ..state import State, state_val_attributes
 from .base import AutoKwargsDecorator, ExpressionDecorator, strip_trigger_expr
 
 STATE_RE = re.compile(r"\w+\.\w+(\.((\w+)|\*))?$")
@@ -47,13 +47,10 @@ def ident_any_values_changed(func_args, ident):
             if len(var_pieces) == 3 and f"{var_pieces[0]}.{var_pieces[1]}" == var_name:
                 if var_pieces[2] == "*":
                     # catch all has been requested, check all attributes for change
-                    all_attrs = set()
-                    if value is not None:
-                        all_attrs |= set(value.__dict__.keys())
-                    if old_value is not None:
-                        all_attrs |= set(old_value.__dict__.keys())
-                    for attr in all_attrs - STATE_VIRTUAL_ATTRS:
-                        if getattr(value, attr, None) != getattr(old_value, attr, None):
+                    attrs = state_val_attributes(value) if value is not None else {}
+                    old_attrs = state_val_attributes(old_value) if old_value is not None else {}
+                    for attr in attrs.keys() | old_attrs.keys():
+                        if attrs.get(attr) != old_attrs.get(attr):
                             return True
                 elif getattr(value, var_pieces[2], None) != getattr(old_value, var_pieces[2], None):
                     return True

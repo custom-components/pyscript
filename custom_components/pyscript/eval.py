@@ -26,7 +26,7 @@ from .const import (
     LOGGER_PATH,
 )
 from .function import Function
-from .state import State
+from .state import STATE_VIRTUAL_ATTRS, State, StateVal, state_val_attributes
 
 if TYPE_CHECKING:
     from .global_ctx import GlobalContext
@@ -2922,7 +2922,12 @@ class AstEval:
             if name in self.global_sym_table:
                 var = self.global_sym_table[name]
                 try:
-                    for attr in var.__dict__:
+                    if isinstance(var, StateVal):
+                        # the entity's attributes and the virtual ones, not StateVal's internal key
+                        attrs = state_val_attributes(var).keys() | STATE_VIRTUAL_ATTRS
+                    else:
+                        attrs = var.__dict__
+                    for attr in attrs:
                         if attr.lower().startswith(attr_root) and (attr_root != "" or attr[0:1] != "_"):
                             words.add(f"{name}.{attr}")
                 except Exception:  # noqa: S110
