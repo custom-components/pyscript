@@ -240,6 +240,9 @@ class FunctionDecoratorManager(DecoratorManager):
         """Initialize the function decorator manager."""
         super().__init__(ast_ctx, f"{ast_ctx.get_global_ctx_name()}.{eval_func_var.get_name()}")
         self.eval_func: EvalFunc = eval_func_var.func
+        # the script (or app or Jupyter session) the trigger belongs to, which can differ from the
+        # file that defines the function, eg, when a module's function creates it for a script
+        self.owner_global_ctx = ast_ctx.owner_global_ctx
 
         self.logger = self.eval_func.logger
 
@@ -326,6 +329,7 @@ class FunctionDecoratorManager(DecoratorManager):
         action_ast_ctx = AstEval(
             f"{self.eval_func.global_ctx_name}.{self.eval_func.name}", self.eval_func.global_ctx
         )
+        action_ast_ctx.owner_global_ctx = self.owner_global_ctx
         Function.install_ast_funcs(action_ast_ctx)
         data.call_ast_ctx = action_ast_ctx
 

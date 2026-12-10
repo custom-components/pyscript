@@ -76,6 +76,7 @@ class DummyAstCtx:
         """Initialize a dummy AST context."""
         self.name = name
         self.global_ctx = object()
+        self.owner_global_ctx = self.global_ctx
         self.logged_exceptions: list[Exception] = []
         self._logger = logging.getLogger(__name__)
 

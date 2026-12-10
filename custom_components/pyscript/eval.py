@@ -97,6 +97,7 @@ def ast_eval_exec_factory(ast_ctx, mode):
 
     async def eval_func(arg_str, eval_globals=None, eval_locals=None):
         eval_ast = AstEval(ast_ctx.name, ast_ctx.global_ctx)
+        eval_ast.owner_global_ctx = ast_ctx.owner_global_ctx
         eval_ast.parse(arg_str, f"{mode}()", mode=mode)
         eval_ast.local_sym_table = ast_ctx.local_sym_table
         if eval_globals is not None:
