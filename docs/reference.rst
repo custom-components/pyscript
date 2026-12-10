@@ -1350,9 +1350,10 @@ Restrictions include:
 - since it's native Python, the function cannot use any pyscript-specific features;
   but since it's native Python, all language features are available, including ``open``,
   ``yield`` etc.
-- if you use ``@pyscript_compile`` on an inner function (i.e., defined inside a pyscript
-  function), then binding of variables defined outside the scope of the inner function
-  does not work.
+- a ``@pyscript_compile`` or ``@pyscript_executor`` function defined inside a pyscript function
+  can't use that function's variables in its body; it sees only the script's global variables.
+  Pass the values in as arguments instead; a default argument also works (e.g.,
+  ``def inner(limit=limit):``).
 
 @pyscript_executor
 ^^^^^^^^^^^^^^^^^^
@@ -2658,13 +2659,24 @@ it doesn't faithfully mimic Python.  Here are some areas where pyscript differs 
   However, if you declare a function in pyscript as ``async def``, then it doesn't behave correctly
   like an async function in Python (i.e., calling it actually executes the function, rather than returning
   a co-routine).  If you truly need an async function in your code, use `@pyscript_compile`.
-- All pyscript functions are async. So if you call a Python module that takes a pyscript function as
-  a callback argument, that argument is an async function, not a normal function. So a Python module
-  won't be able to call that pyscript function unless it uses ``await``, which requires that function to
-  be declared ``async``. Unless the Python module is designed to support async callbacks, it is not
-  currently possible to have Python modules and packages call pyscript functions. The workaround is
-  to move your callbacks from pyscript and make them native Python functions; see `Importing <#importing>`__,
-  call a function with the ``@pyscript_compile`` decorator, or a lambda (which is also compiled).
+- In pyscript, a call to a pyscript function, or to a Python function defined with ``async def``,
+  runs to completion right away, so you can't pass the call itself to ``asyncio``. For example, if
+  ``fetch()`` is a pyscript function, then in ``asyncio.wait_for(fetch(url), 5)`` the fetch finishes
+  before ``wait_for`` starts, so the timeout doesn't apply, and then ``wait_for`` raises ``TypeError``;
+  ``asyncio.gather()`` and ``asyncio.create_task()`` fail the same way. Pass a task instead:
+  ``await asyncio.wait_for(task.create(fetch, url), 5)``. A call to a regular function that returns
+  something to wait on, such as ``asyncio.gather(...)``, ``anext(it)`` or aiohttp's ``session.get(url)``,
+  returns it without waiting, so it needs ``await``, and it can be passed to ``asyncio`` directly.
+- In pyscript, every function and method is async, except one decorated with ``@pyscript_compile``,
+  which is native Python. So Python code that calls one, such as a built-in function or a function
+  in a module, gets a coroutine instead of its result. For example, if ``get_order()``, ``double()``
+  and ``is_on()`` are pyscript functions, then ``sorted(items, key=get_order)`` raises ``TypeError``,
+  ``map(double, values)`` returns coroutines, and ``filter(is_on, lights)`` keeps every item, since a
+  coroutine is always true. A lambda is compiled to native Python, so a lambda that calls a pyscript
+  function, such as ``key=lambda i: get_order(i)``, has the same problem. Instead, call the function
+  from pyscript code, e.g., with a list comprehension (``[double(v) for v in values]``), or compute the
+  values first (``order = {i: get_order(i) for i in items}``, then ``sorted(items, key=order.get)``),
+  or make the function native with ``@pyscript_compile``.
 - These work as in Python for classes created in pyscript, using the special methods shown:
 
   - ``==``, ``<`` and the other comparisons, also in ``sorted()``, ``min()`` and ``max()`` (``__eq__``,
@@ -2711,16 +2723,21 @@ it doesn't faithfully mimic Python.  Here are some areas where pyscript differs 
   it would be great if someone with some Python expertise could help fix it. In the meantime, the workaround
   is to import the module in a native Python file, and then import that shim module into pyscript.
   See `Importing <#importing>`__.
-- pyscript and the HASS primitives that it uses are not thread safe - the code should only be executed
-  in the main event loop. The ``task.executor()`` function is one way that regular Python code
-  (not pyscript code) can safely be executed in a separate thread. The ``threading`` package can
-  potentially be used (although that is untested), so long as any threads created only run regular
-  Python code (and not call any pyscript functions, which are all async). Bad things will happen
-  if you call pyscript functions from a thread you create; currently there isn't error checking
-  for that case.
+- pyscript and the HASS primitives that it uses are not thread safe, so pyscript code only runs in
+  the main event loop. Other threads, from ``task.executor()`` or the ``threading`` package, can run
+  regular Python code (e.g., a ``@pyscript_compile`` function) but not your pyscript functions:
+  ``task.executor()`` raises ``TypeError`` if you pass it one, and one called from another thread
+  (e.g., by ``threading.Timer``) silently doesn't run; Python only logs that a coroutine was never
+  awaited. To run pyscript code later or alongside other code, use ``task.create()`` with
+  ``task.sleep()`` instead.
 - A context manager's ``__exit__`` (or ``__aexit__``) is called when a task is cancelled, but returning
   a true value doesn't suppress ``CancelledError``, ``KeyboardInterrupt`` or ``SystemExit`` the way it
   does in Python. This ensures pyscript tasks can always be stopped.
+- Unlike Python, ``except`` in pyscript only catches exceptions derived from ``Exception``;
+  ``asyncio.CancelledError``, ``KeyboardInterrupt``, ``SystemExit`` and other ``BaseException``
+  subclasses can't be caught, which ensures pyscript tasks can always be stopped. So when a task is
+  cancelled, ``except asyncio.CancelledError:``, ``except BaseException:`` and a bare ``except:``
+  don't run, but a ``finally`` block does, so put a cancelled task's cleanup there.
 - ``StopIteration`` can be caught with ``except`` (e.g., ``except StopIteration as exc``, then ``exc.value``)
   and suppressed by a ``with`` statement (e.g., ``contextlib.suppress(StopIteration)``), as in Python, and
   an uncaught one is reported as ``StopIteration``. In a generator expression element, it gives
