@@ -2659,19 +2659,24 @@ it doesn't faithfully mimic Python.  Here are some areas where pyscript differs 
   However, if you declare a function in pyscript as ``async def``, then it doesn't behave correctly
   like an async function in Python (i.e., calling it actually executes the function, rather than returning
   a co-routine).  If you truly need an async function in your code, use `@pyscript_compile`.
-- Because a call to an async function, yours or Python's, runs right away, you can't hand the call to
-  ``asyncio``. In ``asyncio.wait_for(client.get(url), 5)``, the request finishes before ``wait_for``
-  starts, so the timeout doesn't apply, and then ``wait_for`` raises ``TypeError``; ``asyncio.gather()``
-  and ``asyncio.create_task()`` fail the same way. Pass a task instead:
-  ``await asyncio.wait_for(task.create(client.get, url), 5)``. A call that returns something to wait
-  on, such as ``asyncio.gather(...)`` or ``anext(it)``, still needs ``await``.
-- Every pyscript function and method is async, so Python code that calls one gets a coroutine instead
-  of its result (unless that code awaits it). For example, ``sorted(items, key=get_order)`` raises
-  ``TypeError``, ``map(double, values)`` returns coroutines, and ``filter(is_on, lights)`` silently
-  keeps every item. A lambda that calls a pyscript function has the same problem, e.g.
-  ``key=lambda i: get_order(i)``. Instead, use a list comprehension (``[double(v) for v in values]``),
-  compute the values first (``order = {i: get_order(i) for i in items}``, then
-  ``sorted(items, key=order.get)``), or make the function native with ``@pyscript_compile``.
+- In pyscript, a call to a pyscript function, or to a Python function defined with ``async def``,
+  runs to completion right away, so you can't pass the call itself to ``asyncio``. For example, if
+  ``fetch()`` is a pyscript function, then in ``asyncio.wait_for(fetch(url), 5)`` the fetch finishes
+  before ``wait_for`` starts, so the timeout doesn't apply, and then ``wait_for`` raises ``TypeError``;
+  ``asyncio.gather()`` and ``asyncio.create_task()`` fail the same way. Pass a task instead:
+  ``await asyncio.wait_for(task.create(fetch, url), 5)``. A call to a regular function that returns
+  something to wait on, such as ``asyncio.gather(...)``, ``anext(it)`` or aiohttp's ``session.get(url)``,
+  returns it without waiting, so it needs ``await``, and it can be passed to ``asyncio`` directly.
+- In pyscript, every function and method is async, except one decorated with ``@pyscript_compile``,
+  which is native Python. So Python code that calls one, such as a built-in function or a function
+  in a module, gets a coroutine instead of its result. For example, if ``get_order()``, ``double()``
+  and ``is_on()`` are pyscript functions, then ``sorted(items, key=get_order)`` raises ``TypeError``,
+  ``map(double, values)`` returns coroutines, and ``filter(is_on, lights)`` keeps every item, since a
+  coroutine is always true. A lambda is compiled to native Python, so a lambda that calls a pyscript
+  function, such as ``key=lambda i: get_order(i)``, has the same problem. Instead, call the function
+  from pyscript code, e.g., with a list comprehension (``[double(v) for v in values]``), or compute the
+  values first (``order = {i: get_order(i) for i in items}``, then ``sorted(items, key=order.get)``),
+  or make the function native with ``@pyscript_compile``.
 - These work as in Python for classes created in pyscript, using the special methods shown:
 
   - ``==``, ``<`` and the other comparisons, also in ``sorted()``, ``min()`` and ``max()`` (``__eq__``,
@@ -2728,10 +2733,11 @@ it doesn't faithfully mimic Python.  Here are some areas where pyscript differs 
 - A context manager's ``__exit__`` (or ``__aexit__``) is called when a task is cancelled, but returning
   a true value doesn't suppress ``CancelledError``, ``KeyboardInterrupt`` or ``SystemExit`` the way it
   does in Python. This ensures pyscript tasks can always be stopped.
-- In pyscript, ``except`` only catches exceptions derived from ``Exception``. Cancelling a task raises
-  ``asyncio.CancelledError``, which isn't derived from ``Exception``. So when a task is cancelled,
-  ``except asyncio.CancelledError:``, ``except BaseException:`` and a bare ``except:`` don't run. A
-  ``finally`` block does run, so put a cancelled task's cleanup there.
+- Unlike Python, ``except`` in pyscript only catches exceptions derived from ``Exception``;
+  ``asyncio.CancelledError``, ``KeyboardInterrupt``, ``SystemExit`` and other ``BaseException``
+  subclasses can't be caught, which ensures pyscript tasks can always be stopped. So when a task is
+  cancelled, ``except asyncio.CancelledError:``, ``except BaseException:`` and a bare ``except:``
+  don't run, but a ``finally`` block does, so put a cancelled task's cleanup there.
 - ``StopIteration`` can be caught with ``except`` (e.g., ``except StopIteration as exc``, then ``exc.value``)
   and suppressed by a ``with`` statement (e.g., ``contextlib.suppress(StopIteration)``), as in Python, and
   an uncaught one is reported as ``StopIteration``. In a generator expression element, it gives
