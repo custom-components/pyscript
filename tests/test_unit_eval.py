@@ -647,6 +647,9 @@ chk.append(state.getattr("group.valves"))
 state.set("pyscript.valves_copy", group.valves)
 chk.append([pyscript.valves_copy, pyscript.valves_copy.entity_id, state.getattr("pyscript.valves_copy")])
 chk.append([type(group.valves.last_changed).__name__, group.valves.last_updated == group.valves.last_reported])
+# only the virtual attributes' values are kept, not the HA state, under a key attribute syntax can't reach
+core = vars(group.valves)["pyscript:core_state"]
+chk.append([hasattr(group.valves, "_core_state"), [type(val).__name__ for val in core]])
 chk
 """,
         [
@@ -656,6 +659,7 @@ chk
             {"entity_id": ["switch.a", "switch.b"], "order": 1},
             ["on", "pyscript.valves_copy", {"entity_id": ["switch.a", "switch.b"], "order": 1}],
             ["datetime", True],
+            [False, ["str", "datetime", "datetime", "datetime"]],
         ],
     ],
     [

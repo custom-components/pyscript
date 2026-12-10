@@ -68,8 +68,9 @@ _LOGGER = logging.getLogger(LOGGER_PATH + ".state")
 
 STATE_VIRTUAL_ATTRS = {"entity_id", "last_changed", "last_updated", "last_reported"}
 
-# StateVal.__dict__ holds the entity's attributes, and the HA state under this key
-STATE_VAL_CORE_STATE = "_core_state"
+# StateVal.__dict__ holds the entity's attributes, and under this key (which isn't an identifier, so
+# attribute syntax can't reach it) a tuple of the values for the virtual attributes
+STATE_VAL_CORE_STATE = "pyscript:core_state"
 
 
 class StateVal(str):
@@ -79,7 +80,12 @@ class StateVal(str):
         """Create a new instance given a state variable."""
         new_var = super().__new__(cls, state.state)
         new_var.__dict__ = state.attributes.copy()
-        new_var.__dict__[STATE_VAL_CORE_STATE] = state
+        new_var.__dict__[STATE_VAL_CORE_STATE] = (
+            state.entity_id,
+            state.last_changed,
+            state.last_updated,
+            state.last_reported,
+        )
         return new_var
 
     # the virtual attributes are properties, so they take precedence over entity attributes with the
@@ -87,22 +93,22 @@ class StateVal(str):
     @property
     def entity_id(self) -> str:
         """Return the entity id."""
-        return self.__dict__[STATE_VAL_CORE_STATE].entity_id
+        return self.__dict__[STATE_VAL_CORE_STATE][0]
 
     @property
     def last_changed(self) -> datetime:
         """Return the last time the state value changed."""
-        return self.__dict__[STATE_VAL_CORE_STATE].last_changed
+        return self.__dict__[STATE_VAL_CORE_STATE][1]
 
     @property
     def last_updated(self) -> datetime:
         """Return the last time the state value or attributes changed."""
-        return self.__dict__[STATE_VAL_CORE_STATE].last_updated
+        return self.__dict__[STATE_VAL_CORE_STATE][2]
 
     @property
     def last_reported(self) -> datetime:
         """Return the last time the integration set the state."""
-        return self.__dict__[STATE_VAL_CORE_STATE].last_reported
+        return self.__dict__[STATE_VAL_CORE_STATE][3]
 
     def as_float(self, default: float = TYPECAST_SENTINEL) -> float:
         """Return the state converted to float via the forgiving helper."""
