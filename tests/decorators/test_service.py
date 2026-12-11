@@ -256,8 +256,8 @@ def call_service(domain=None, name=None, **kwargs):
 
 
 @pytest.mark.asyncio
-async def test_service_reload_error(pyscript, caplog):
-    """A builtin service name is refused, pointing at the decorator."""
+async def test_service_reload_error(hass, pyscript, caplog):
+    """A builtin service name is refused, pointing at the decorator; the same name in another domain isn't."""
     await pyscript.start("""
 @service
 def reload():
@@ -266,10 +266,20 @@ def reload():
 @service("pyscript.jupyter_kernel_start")
 def func():
     pass
+
+@service("Pyscript.Generate_Stubs")
+def func2():
+    pass
+
+@service("other.reload")
+def func3():
+    pass
 """)
 
-    for _ in range(2):
+    for _ in range(3):
         await pyscript.wait_exception(ValueError, match="conflicts with builtin service pyscript.")
+    assert "conflicts with builtin service pyscript.generate_stubs" in caplog.text
+    assert hass.services.has_service("other", "reload")
     assert (
         """\
     @service
