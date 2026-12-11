@@ -16,7 +16,7 @@ from homeassistant.core import ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.service import async_set_service_schema
 
-from .. import DOMAIN, SERVICE_JUPYTER_KERNEL_START, Function, State
+from .. import DOMAIN, SERVICE_GENERATE_STUBS, SERVICE_JUPYTER_KERNEL_START, Function, State
 from ..decorator import FunctionDecoratorManager
 from ..decorator_abc import DispatchData
 from .base import RequestResponseDecorator
@@ -112,11 +112,14 @@ class ServiceDecorator(RequestResponseDecorator):
 
         if len(self.args) != 2:
             self.args = [DOMAIN, self.dm.func_name]
-        # This condition still does not verify the domain. Keep the behavior
-        # for transition compatibility and revisit it after the legacy
-        # subsystem is removed.
-        if self.args[1] in (SERVICE_RELOAD, SERVICE_JUPYTER_KERNEL_START):
-            raise ValueError(f"conflicts with builtin service {DOMAIN}.{self.args[1]}")
+        # Home Assistant ignores the case of service names
+        domain, name = (arg.lower() for arg in self.args)
+        if domain == DOMAIN and name in (
+            SERVICE_RELOAD,
+            SERVICE_JUPYTER_KERNEL_START,
+            SERVICE_GENERATE_STUBS,
+        ):
+            raise ValueError(f"conflicts with builtin service {DOMAIN}.{name}")
 
         ast_funcdef = self.dm.eval_func.func_def
         args = ast_funcdef.args
@@ -215,9 +218,7 @@ class ServiceDecorator(RequestResponseDecorator):
         )
         async_set_service_schema(Function.hass, domain, name, self.description)
 
-        # update service params. In the legacy implementation, Pyscript services were registered
-        # right after the function definition, then decorators were executed, and finally the
-        # service cache was updated.
+        # refresh the cached service parameters, which entity methods use, now that the service is registered
         await State.get_service_params()
 
     async def stop(self) -> None:
