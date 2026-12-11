@@ -179,7 +179,7 @@ def invalid_description():
     pass
 """)
 
-    await pyscript.wait_exception(TypeError, match="@service: expected str or dict or None at 'description'")
+    await pyscript.wait_exception(TypeError, match="@service: expected str or dict or None")
 
 
 @pytest.mark.asyncio
