@@ -19,7 +19,7 @@ class EventTriggerDecorator(WaitUntilDecorator, ExpressionDecorator):
     args_schema = vol.Schema(
         vol.All(
             [vol.Coerce(str)],
-            vol.Length(min=1, max=2, msg="needs at least one argument"),
+            vol.Length(min=1, max=2, msg="expected 1 or 2 arguments"),
         )
     )
 

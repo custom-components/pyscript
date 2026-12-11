@@ -179,7 +179,7 @@ def invalid_description():
     pass
 """)
 
-    await pyscript.wait_exception(TypeError, match="keyword 'description'")
+    await pyscript.wait_exception(TypeError, match="@service: expected str or dict or None at 'description'")
 
 
 @pytest.mark.asyncio
@@ -256,16 +256,55 @@ def call_service(domain=None, name=None, **kwargs):
 
 
 @pytest.mark.asyncio
-async def test_service_reload_error(pyscript):
-    """Test using a reserved name generates an error."""
+async def test_service_reload_error(pyscript, caplog):
+    """A builtin service name is refused, pointing at the decorator."""
     await pyscript.start("""
 @service
 def reload():
     pass
+
+@service("pyscript.jupyter_kernel_start")
+def func():
+    pass
 """)
 
-    await pyscript.wait_exception(
-        SyntaxError, match="function 'reload' defined in file.hello: @service conflicts with builtin service"
+    for _ in range(2):
+        await pyscript.wait_exception(ValueError, match="conflicts with builtin service pyscript.")
+    assert (
+        """\
+    @service
+     ^^^^^^^
+ValueError: conflicts with builtin service pyscript.reload
+"""
+    ) in caplog.text
+    assert (
+        """\
+    @service("pyscript.jupyter_kernel_start")
+     ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: conflicts with builtin service pyscript.jupyter_kernel_start
+"""
+    ) in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_service_yaml_doc_string_error(pyscript, caplog):
+    """Bad yaml in a docstring points at the decorator."""
+    await pyscript.start('''
+@service
+def func():
+    """yaml
+fields: [
+"""
+    pass
+''')
+
+    await pyscript.wait_exception(ValueError, match="invalid yaml in docstring: ")
+    assert (
+        """\
+    @service
+     ^^^^^^^
+ValueError: invalid yaml in docstring: """
+        in caplog.text
     )
 
 
@@ -280,7 +319,7 @@ def func5():
 
     await pyscript.wait_exception(
         TypeError,
-        match="function 'func5' defined in file.hello: decorator @service argument 1 should be a string",
+        match="@service: argument 1 should be a string with one period",
     )
 
 

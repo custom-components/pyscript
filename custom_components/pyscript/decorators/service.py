@@ -116,12 +116,7 @@ class ServiceDecorator(RequestResponseDecorator):
         # for transition compatibility and revisit it after the legacy
         # subsystem is removed.
         if self.args[1] in (SERVICE_RELOAD, SERVICE_JUPYTER_KERNEL_START):
-            # Keep this wording for transition compatibility. Once the legacy
-            # subsystem is removed, update the message and related tests.
-            raise SyntaxError(
-                f"function '{self.dm.func_name}' defined in {self.dm.ast_ctx.get_global_ctx_name()}: "
-                f"@service conflicts with builtin service"
-            )
+            raise ValueError(f"conflicts with builtin service {DOMAIN}.{self.args[1]}")
 
         ast_funcdef = self.dm.eval_func.func_def
         args = ast_funcdef.args
@@ -157,12 +152,7 @@ class ServiceDecorator(RequestResponseDecorator):
                 self.description = yaml.safe_load(file_desc) or OrderedDict()
                 file_desc.close()
             except Exception as exc:
-                self.dm.logger.error(
-                    "Unable to decode yaml doc_string for %s(): %s",
-                    ast_funcdef.name,
-                    str(exc),
-                )
-                raise exc
+                raise ValueError(f"invalid yaml in docstring: {exc}") from None
         else:
             annotations = {arg.arg: arg.annotation for arg in args.args + args.kwonlyargs}
             fields = OrderedDict()

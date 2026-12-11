@@ -15,7 +15,7 @@ import sys
 import time
 import traceback
 from types import CellType, CodeType, FunctionType, MethodType, TracebackType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 import weakref
 
 from .const import (
@@ -2851,6 +2851,16 @@ class AstEval:
             self.code_list = []
         self.ast = ast.parse(self.code_str, filename=self.filename, mode=mode)
 
+    def raise_at(
+        self, node: ast.AST, exc: BaseException, global_ctx: GlobalContext | None = None
+    ) -> NoReturn:
+        """
+        Raise exc so that the logged traceback points at node in the script source.
+
+        global_ctx has the source of node, when it isn't the one this context runs now, eg: a module's.
+        """
+        raise exc
+
     def log_exception(self, exc: Exception) -> None:
         """Log eval exception."""
         try:
@@ -3052,8 +3062,20 @@ class EvalExceptionFormatter:
                     self.ast_frame(ctx)
                     # cancel frames from ast.py
                     return
-                elif code.co_qualname in [AstEval.aeval.__qualname__, AstEval.recurse_assign.__qualname__]:
+                elif code.co_qualname in [
+                    AstEval.aeval.__qualname__,
+                    AstEval.recurse_assign.__qualname__,
+                    AstEval.raise_at.__qualname__,
+                ]:
+                    raise_at = code.co_qualname == AstEval.raise_at.__qualname__
+                    if raise_at:
+                        # the error belongs to the script source; drop the internal frames that raised it
+                        del self.stack[self.script_frames :]
                     ctx = frame.f_locals.get("self")
+                    if raise_at and (node_ctx := frame.f_locals.get("global_ctx")):
+                        self.current_filename = node_ctx.get_file_path() or ctx.filename
+                        self.current_code_list = node_ctx.source.splitlines() if node_ctx.source else None
+                        self.current_func = self.current_func or node_ctx.get_name()
                     if not self.current_filename:
                         self.current_filename = ctx.global_ctx.get_file_path() or ctx.filename
                     if not self.current_code_list:
@@ -3064,8 +3086,23 @@ class EvalExceptionFormatter:
                             self.lineno = val.lineno
                             self.col_offset = val.col_offset
                             self.end_col_offset = val.end_col_offset
+                            if (
+                                raise_at
+                                and val.end_lineno != val.lineno
+                                and val.lineno <= len(self.current_code_list or [])
+                            ):
+                                # only its first line is shown: underline to the end of it
+                                self.end_col_offset = len(self.current_code_list[self.lineno - 1].rstrip())
                             self.ast_frame(ctx)
                             break
+                    if raise_at:
+                        # an expression of that place may follow, with its own code
+                        self.current_filename = self.current_code_list = self.current_func = None
+                        # skip the internals that raised it, up to the script code that runs there
+                        while (
+                            current_tb.tb_next and current_tb.tb_next.tb_frame.f_code.co_filename != __file__
+                        ):
+                            current_tb = current_tb.tb_next
             else:
                 self.stack.extend(traceback.extract_tb(current_tb, limit=1))
 
