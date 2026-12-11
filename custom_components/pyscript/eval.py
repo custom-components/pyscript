@@ -2979,7 +2979,6 @@ class EvalExceptionFormatter:
         self.current_func: str | None = None
         self.current_code_list: list[str] | None = None
         self.current_filename: str | None = None
-        self.last_eval_frame: traceback.FrameSummary | None = None
         self.lineno: int = 1
         self.col_offset: int = 0
         self.end_col_offset: int = 0
@@ -3013,7 +3012,7 @@ class EvalExceptionFormatter:
         """Return formatted traceback lines for this exception."""
         result = []
 
-        if self.chained_msg and self.chained_exc:
+        if self.chained_exc:
             result.extend(self.chained_exc.format())
             result.append(self.chained_msg)
 
@@ -3060,13 +3059,13 @@ class EvalExceptionFormatter:
 
                     for val in frame.f_locals.values():
                         if isinstance(val, (ast.expr, ast.stmt)) and hasattr(val, "lineno"):
-                            self.lineno = getattr(val, "lineno", self.lineno)
-                            self.col_offset = getattr(val, "col_offset", self.col_offset)
-                            self.end_col_offset = getattr(val, "end_col_offset", self.col_offset)
+                            self.lineno = val.lineno
+                            self.col_offset = val.col_offset
+                            self.end_col_offset = val.end_col_offset
                             self.ast_frame(ctx)
                             break
             else:
-                self.real_frame(current_tb)
+                self.stack.extend(traceback.extract_tb(current_tb, limit=1))
 
             current_tb = current_tb.tb_next
 
@@ -3101,30 +3100,3 @@ class EvalExceptionFormatter:
             self.stack[-1] = new_frame
         else:
             self.stack.append(new_frame)
-        self.last_eval_frame = new_frame
-
-    def real_frame(self, tb: TracebackType) -> None:
-        """Add a regular Python traceback frame."""
-        lineno = tb.tb_lineno
-        end_lineno = colno = end_colno = None
-        frame = tb.tb_frame
-        code = frame.f_code
-
-        if tb.tb_lasti >= 0:
-            target = tb.tb_lasti // 2
-            for idx, pos in enumerate(code.co_positions()):
-                if idx == target:
-                    if pos[0] is not None:
-                        lineno = pos[0]
-                    end_lineno, colno, end_colno = pos[1:]
-                    break
-        self.stack.append(
-            traceback.FrameSummary(
-                filename=code.co_filename,
-                lineno=lineno,
-                name=code.co_name,
-                end_lineno=end_lineno,
-                colno=colno,
-                end_colno=end_colno,
-            )
-        )
