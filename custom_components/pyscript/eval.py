@@ -717,13 +717,12 @@ class EvalFunc:
         for val in self.func_def.args.kw_defaults:
             self.kw_defaults.append({"ok": bool(val), "val": None if not val else await ast_ctx.aeval(val)})
 
-    async def trigger_init(self, trig_ctx, func_name):
-        """Log and name calls after trig_ctx, eg: for a function returned by a decorator from another module."""
-        # legacy: what is left of the old trigger setup
-        trig_ctx_name = trig_ctx.get_name()
-        self.logger = logging.getLogger(LOGGER_PATH + "." + trig_ctx_name)
-        self.global_ctx.set_logger_name(trig_ctx_name)
-        self.global_ctx_name = trig_ctx_name
+    def set_global_ctx_name(self, global_ctx):
+        """Log and name calls after global_ctx, eg: for a function returned by a decorator from another module."""
+        name = global_ctx.get_name()
+        self.logger = logging.getLogger(LOGGER_PATH + "." + name)
+        self.global_ctx.set_logger_name(name)
+        self.global_ctx_name = name
 
     async def eval_decorators(self, ast_ctx):
         """Evaluate the function decorators arguments."""
@@ -1398,11 +1397,7 @@ class AstEval:
             func = func_var.get_func()
             func.dm_decorators = dec_dm
             if self.dec_eval_depth == 0:
-                try:
-                    await func.trigger_init(self.global_ctx, name)
-                except Exception as e:
-                    self.log_exception(e)
-
+                func.set_global_ctx_name(self.global_ctx)
                 if len(dec_dm) > 0:
                     await self.owner_global_ctx.create_decorator_manager(dec_dm, self, func_var)
         else:
