@@ -304,6 +304,76 @@ ValueError: bad key"""
     )
 
 
+async def wait_until_error(pyscript, caplog, call, error):
+    """Run call in a function and return the logged traceback of its error, checking it has no pyscript internals."""
+    await pyscript.start(f"""
+@time_trigger("startup")
+def func1():
+    try:
+        {call}
+    finally:
+        pyscript.done = 1
+""")
+    await pyscript.wait_exception(error)
+    await pyscript.wait_done(1)
+    msg = next(rec.getMessage() for rec in caplog.records if call in rec.getMessage())
+    assert "decorator.py" not in msg and "decorator_abc.py" not in msg
+    return msg
+
+
+@pytest.mark.asyncio
+async def test_wait_until_expression_error(pyscript, caplog):
+    """A run-time error in a task.wait_until() expression shows the call, then the expression."""
+    msg = await wait_until_error(
+        pyscript, caplog, 'task.wait_until(state_trigger="pyscript.a / 0", state_check_now=True)', TypeError
+    )
+    assert (
+        """line 5, in func1
+    task.wait_until(state_trigger="pyscript.a / 0", state_check_now=True)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+"""
+    ) in msg
+    assert (
+        """line 1, in file.hello.func1 state_trigger
+    pyscript.a / 0
+    ~~~~~~~~~~~^~~
+TypeError: unsupported operand type(s) for /: 'NoneType' and 'int'
+"""
+    ) in msg
+
+
+@pytest.mark.asyncio
+async def test_wait_until_expression_syntax_error(pyscript, caplog):
+    """A syntax error in a task.wait_until() expression shows the call, then the expression."""
+    msg = await wait_until_error(pyscript, caplog, 'task.wait_until(state_trigger="z +")', SyntaxError)
+    assert (
+        """line 5, in func1
+    task.wait_until(state_trigger="z +")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+"""
+    ) in msg
+    assert (
+        """line 1, in file.hello.func1 state_trigger
+    z +
+"""
+    ) in msg
+
+
+@pytest.mark.asyncio
+async def test_wait_until_argument_error(pyscript, caplog):
+    """An argument error in task.wait_until() shows the call and names the argument."""
+    msg = await wait_until_error(
+        pyscript, caplog, 'task.wait_until(state_trigger="pyscript.a", state_hold=-1)', TypeError
+    )
+    assert (
+        """line 5, in func1
+    task.wait_until(state_trigger="pyscript.a", state_hold=-1)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: @state_trigger: not a valid value at 'state_hold'
+"""
+    ) in msg
+
+
 @pytest.mark.asyncio
 async def test_traceback_starts_in_script(pyscript, caplog):
     """A traceback starts at the script, not in the pyscript code that caught the exception."""

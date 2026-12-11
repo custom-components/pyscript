@@ -204,8 +204,6 @@ class DecoratorManager(ABC):
         try:
             return await coro
         except Exception as exc:
-            if decorator.ast_node is None:
-                raise
             self.ast_ctx.raise_at(decorator.ast_node, exc, decorator.ast_global_ctx)
 
     async def _stop_decorator(self, decorator: Decorator) -> None:

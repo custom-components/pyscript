@@ -2852,10 +2852,10 @@ class AstEval:
         self.ast = ast.parse(self.code_str, filename=self.filename, mode=mode)
 
     def raise_at(
-        self, node: ast.AST, exc: BaseException, global_ctx: GlobalContext | None = None
+        self, node: ast.AST | None, exc: BaseException, global_ctx: GlobalContext | None = None
     ) -> NoReturn:
         """
-        Raise exc so that the logged traceback points at node in the script source.
+        Raise exc so that the logged traceback points at node in the script source (None: where it runs).
 
         global_ctx has the source of node, when it isn't the one this context runs now, eg: a module's.
         """
