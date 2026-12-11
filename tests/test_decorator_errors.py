@@ -127,6 +127,12 @@ SyntaxError: invalid syntax
     hass.states.async_set("pyscript.var1", 0)
     await pyscript.wait_exception(ZeroDivisionError)
     assert (
+        """line 25, in file.hello
+    @state_trigger("1 / int(pyscript.var1)")
+     ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+"""
+    ) in caplog.text
+    assert (
         """line 1, in file.hello.func5 @state_trigger()
     1 / int(pyscript.var1)
     ~~^~~~~~~~~~~~~~~~~~~~
@@ -136,6 +142,12 @@ ZeroDivisionError: division by zero"""
 
     hass.states.async_set("pyscript.var6", 1)
     await pyscript.wait_exception(TypeError)
+    assert (
+        """line 30, in file.hello
+    @state_active("1 / pyscript.var6")
+     ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+"""
+    ) in caplog.text
     assert (
         """line 1, in file.hello.func6 @state_active()
     1 / pyscript.var6
@@ -224,6 +236,12 @@ def func2(var_name=None, value=None):
     await pyscript.wait_done(["state", 3, "pyscript.var1", 1])
 
     assert (
+        """line 11, in file.hello
+    @event_trigger("test_event", "1 / int(arg1)")
+     ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+"""
+    ) in caplog.text
+    assert (
         """line 1, in file.hello.func1 @event_trigger()
     1 / int(arg1)
     ~~^~~~~~~~~~~
@@ -232,10 +250,56 @@ ZeroDivisionError: division by zero"""
     )
 
     assert (
+        """line 18, in file.hello
+    @state_trigger("1 / int(pyscript.var1)")
+     ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+"""
+    ) in caplog.text
+    assert (
         """line 1, in file.hello.func2 @state_trigger()
     1 / int(pyscript.var1)
     ~~^~~~~~~~~~~~~~~~~~~~
 ZeroDivisionError: division by zero"""
+        in caplog.text
+    )
+
+
+@pytest.mark.asyncio
+async def test_trigger_expression_error_in_called_code(hass, pyscript, caplog):
+    """An error in code a trigger expression calls shows that code and the exceptions it chains."""
+    await pyscript.start("""
+@pyscript_compile
+def native_check(x):
+    return 1 / x
+
+def chained(x):
+    try:
+        return {}[x]
+    except KeyError as exc:
+        raise ValueError("bad key") from exc
+
+@state_trigger("native_check(int(pyscript.a))")
+def func1():
+    pass
+
+@state_trigger("chained(pyscript.b)")
+def func2():
+    pass
+""")
+    hass.states.async_set("pyscript.a", "0")
+    await pyscript.wait_exception(ZeroDivisionError)
+    assert "line 4, in native_check\nZeroDivisionError: division by zero" in caplog.text
+
+    hass.states.async_set("pyscript.b", "x")
+    await pyscript.wait_exception(ValueError, match="bad key")
+    assert (
+        "KeyError: 'x'\n\nThe above exception was the direct cause of the following exception:"
+        in caplog.text
+    )
+    assert (
+        """line 10, in chained
+    raise ValueError("bad key") from exc
+ValueError: bad key"""
         in caplog.text
     )
 
