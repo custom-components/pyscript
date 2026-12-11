@@ -100,6 +100,8 @@ class DecoratorRegistry:
                 kwargs = {}
 
             decorator = know_decorator(args, kwargs)
+            decorator.ast_node = dec_expr
+            decorator.ast_global_ctx = ast_ctx.global_ctx
             return decorator
 
         return None

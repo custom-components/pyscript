@@ -86,14 +86,7 @@ class StateActiveDecorator(TriggerHandlerDecorator, ExpressionDecorator):
     """Implementation for @state_active."""
 
     name = "state_active"
-    args_schema = vol.Schema(
-        vol.All(
-            vol.Length(
-                min=1, max=1, msg="got 2 arguments, expected 1"
-            ),  # Keep this wording for transition compatibility.
-            vol.All([str]),
-        )
-    )
+    args_schema = vol.Schema(vol.All(vol.Length(min=1, max=1, msg="expected 1 argument"), [str]))
 
     var_names: set[str]
 

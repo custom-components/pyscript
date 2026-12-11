@@ -75,15 +75,47 @@ def func8():
 """)
     # the decorators with syntax errors fail when the script loads
     await pyscript.wait_exception(SyntaxError, match="invalid syntax (file.hello.func1 @state_trigger()")
-    assert "line 1, in file.hello.func1 @state_trigger()" in caplog.text
+    assert (
+        """line 12, in file.hello
+    @state_trigger("z + ")
+     ~~~~~~~~~~~~~^^^^^^^^
+"""
+    ) in caplog.text
+    assert (
+        """line 1, in file.hello.func1 @state_trigger()
+    z +
+"""
+    ) in caplog.text
 
     await pyscript.wait_exception(
         SyntaxError, match="'(' was never closed (file.hello.func2 @event_trigger()"
     )
-    assert "line 1, in file.hello.func2 @event_trigger()" in caplog.text
+    assert (
+        """line 16, in file.hello
+    @event_trigger("some_event", "func(")
+     ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+"""
+    ) in caplog.text
+    assert (
+        """line 1, in file.hello.func2 @event_trigger()
+    func(
+"""
+    ) in caplog.text
 
     await pyscript.wait_exception(SyntaxError, match="invalid syntax (file.hello.func3 @state_active()")
-    assert "line 1, in file.hello.func3 @state_active()" in caplog.text
+    assert (
+        """line 21, in file.hello
+    @state_active("z = 1")
+     ~~~~~~~~~~~~^^^^^^^^^
+"""
+    ) in caplog.text
+    assert (
+        """line 1, in file.hello.func3 @state_active()
+    z = 1
+      ^
+SyntaxError: invalid syntax
+"""
+    ) in caplog.text
 
     seq_num = 0
 
@@ -129,17 +161,21 @@ TypeError: unsupported operand type(s) for /: 'int' and 'StateVal'"""
 
 
 @pytest.mark.asyncio
-async def test_decorator_errors_missing_trigger(pyscript):
+async def test_decorator_errors_missing_trigger(pyscript, caplog):
     """Test decorator syntax and run-time errors."""
     await pyscript.start("""
 @state_active("z + ")
 def func4():
     pass
 """)
-    await pyscript.wait_exception(
-        ValueError,
-        match="func4 defined in file.hello: needs at least one trigger decorator (ie: event_trigger, mqtt_trigger, sentence_trigger, state_trigger, time_trigger, webhook_trigger)",
-    )
+    await pyscript.wait_exception(ValueError, match="@state_active: needs at least one trigger decorator")
+    assert (
+        """\
+    @state_active("z + ")
+     ~~~~~~~~~~~~^^^^^^^^
+ValueError: @state_active: needs at least one trigger decorator
+"""
+    ) in caplog.text
 
 
 @pytest.mark.asyncio
@@ -218,35 +254,43 @@ def func1():
 
 
 @pytest.mark.asyncio
-async def test_decorator_errors_missing_arg(pyscript):
+async def test_decorator_errors_missing_arg(pyscript, caplog):
     """Test decorator syntax and run-time errors."""
     await pyscript.start("""
 @state_trigger
 def func8():
     pass
 """)
-    await pyscript.wait_exception(
-        TypeError,
-        match="function 'func8' defined in file.hello: decorator @state_trigger needs at least one argument",
-    )
+    await pyscript.wait_exception(TypeError, match="@state_trigger: needs at least one argument")
+    assert (
+        """\
+    @state_trigger
+     ^^^^^^^^^^^^^
+TypeError: @state_trigger: needs at least one argument
+"""
+    ) in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_decorator_errors_missing_arg2(pyscript):
+async def test_decorator_errors_missing_arg2(pyscript, caplog):
     """Test decorator syntax and run-time errors."""
     await pyscript.start("""
 @event_trigger
 def func9():
     pass
 """)
-    await pyscript.wait_exception(
-        TypeError,
-        match="function 'func9' defined in file.hello: decorator @event_trigger needs at least one argument",
-    )
+    await pyscript.wait_exception(TypeError, match="@event_trigger: expected 1 or 2 arguments")
+    assert (
+        """\
+    @event_trigger
+     ^^^^^^^^^^^^^
+TypeError: @event_trigger: expected 1 or 2 arguments
+"""
+    ) in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_decorator_errors_bad_arg_type(pyscript):
+async def test_decorator_errors_bad_arg_type(pyscript, caplog):
     """Test decorator syntax and run-time errors."""
     await pyscript.start("""
 @state_trigger([None])
@@ -254,13 +298,19 @@ def func10():
     pass
 """)
     await pyscript.wait_exception(
-        TypeError,
-        match="function 'func10' defined in file.hello: decorator @state_trigger argument 1 should be a string, or list, or set",
+        TypeError, match="@state_trigger: argument 1 should be a string, or list, or set"
     )
+    assert (
+        """\
+    @state_trigger([None])
+     ~~~~~~~~~~~~~^^^^^^^^
+TypeError: @state_trigger: argument 1 should be a string, or list, or set
+"""
+    ) in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_decorator_errors_bad_arg_type2(pyscript):
+async def test_decorator_errors_bad_arg_type2(pyscript, caplog):
     """Test decorator syntax and run-time errors."""
     await pyscript.start("""
 @state_trigger(False)
@@ -268,93 +318,123 @@ def func11():
     pass
 """)
     await pyscript.wait_exception(
-        TypeError,
-        match="function 'func11' defined in file.hello: decorator @state_trigger argument 1 should be a string",
+        TypeError, match="@state_trigger: argument 1 should be a string, or list, or set"
     )
+    assert (
+        """\
+    @state_trigger(False)
+     ~~~~~~~~~~~~~^^^^^^^
+TypeError: @state_trigger: argument 1 should be a string, or list, or set
+"""
+    ) in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_service_state_active_extra_args(pyscript):
+async def test_service_state_active_extra_args(pyscript, caplog):
     """Test using extra args to state_active generates an error."""
     await pyscript.start("""
 @state_active("arg1", "too many args")
 def func4():
     pass
 """)
-    await pyscript.wait_exception(
-        TypeError,
-        match="function 'func4' defined in file.hello: decorator @state_active got 2 arguments, expected 1",
-    )
+    await pyscript.wait_exception(TypeError, match="@state_active: expected 1 argument")
+    assert (
+        """\
+    @state_active("arg1", "too many args")
+     ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: @state_active: expected 1 argument
+"""
+    ) in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_time_trigger_wrong_arg_type(pyscript):
+async def test_time_trigger_wrong_arg_type(pyscript, caplog):
     """Test using wrong argument type generates an error."""
     await pyscript.start("""
 @time_trigger("wrong arg type", 50)
 def func6():
     pass
 """)
-    await pyscript.wait_exception(
-        TypeError,
-        match="function 'func6' defined in file.hello: decorator @time_trigger argument 2 should be a string",
-    )
+    await pyscript.wait_exception(TypeError, match="@time_trigger: expected str")
+    assert (
+        """\
+    @time_trigger("wrong arg type", 50)
+     ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+TypeError: @time_trigger: expected str at '[1]'
+"""
+    ) in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_decorator_kwargs(pyscript):
+async def test_decorator_kwargs(pyscript, caplog):
     """Test invalid keyword arguments generates an error."""
     await pyscript.start("""
 @time_trigger("invalid kwargs", arg=10)
 def func7():
     pass
 """)
-    await pyscript.wait_exception(
-        TypeError,
-        match="function 'func7' defined in file.hello: decorator @time_trigger invalid keyword argument 'arg'",
-    )
+    await pyscript.wait_exception(TypeError, match="@time_trigger: not a valid option")
+    assert (
+        """\
+    @time_trigger("invalid kwargs", arg=10)
+     ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: @time_trigger: not a valid option at 'arg'
+"""
+    ) in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_decorator_kwargs2(pyscript):
+async def test_decorator_kwargs2(pyscript, caplog):
     """Test invalid keyword arguments generates an error."""
     await pyscript.start("""
 @task_unique("invalid kwargs", arg=10)
 def func7():
     pass
 """)
-    await pyscript.wait_exception(
-        TypeError,
-        match="function 'func7' defined in file.hello: decorator @task_unique invalid keyword argument 'arg'",
-    )
+    await pyscript.wait_exception(TypeError, match="@task_unique: not a valid option")
+    assert (
+        """\
+    @task_unique("invalid kwargs", arg=10)
+     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: @task_unique: not a valid option at 'arg'
+"""
+    ) in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_decorator_kwargs3(pyscript):
+async def test_decorator_kwargs3(pyscript, caplog):
     """Test invalid keyword arguments type generates an error."""
     await pyscript.start("""
 @state_trigger("abc.xyz", kwargs=10)
 def func7():
     pass
 """)
-    await pyscript.wait_exception(
-        TypeError,
-        match="function 'func7' defined in file.hello: decorator @state_trigger keyword 'kwargs' should be type dict",
-    )
+    await pyscript.wait_exception(TypeError, match="@state_trigger: should be type dict")
+    assert (
+        """\
+    @state_trigger("abc.xyz", kwargs=10)
+     ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+TypeError: @state_trigger: should be type dict at 'kwargs'
+"""
+    ) in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_decorator_kwargs4(pyscript):
+async def test_decorator_kwargs4(pyscript, caplog):
     """Test invalid keyword arguments type generates an error."""
     await pyscript.start("""
 @state_trigger("abc.xyz", watch=10)
 def func7():
     pass
 """)
-    await pyscript.wait_exception(
-        TypeError,
-        match="function 'func7' defined in file.hello: decorator @state_trigger keyword 'watch' should be type list or set",
-    )
+    await pyscript.wait_exception(TypeError, match="@state_trigger: should be type list or set")
+    assert (
+        """\
+    @state_trigger("abc.xyz", watch=10)
+     ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+TypeError: @state_trigger: should be type list or set at 'watch'
+"""
+    ) in caplog.text
 
 
 TRIGGER_WHITESPACE_SOURCE = r"""
@@ -425,6 +505,56 @@ async def test_trigger_expression_whitespace(hass, pyscript, caplog):
     await check("event")
 
     assert "IndentationError" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_decorator_error_over_several_lines(pyscript, caplog):
+    """An error in a decorator call over several lines underlines its first line."""
+    await pyscript.start('''
+@state_trigger("pyscript.ok == '1'", """
+    pyscript.x == '1' and
+    pyscript.y == '1' c
+""")
+def func1():
+    pass
+''')
+    await pyscript.wait_exception(SyntaxError)
+    assert (
+        '''\
+    @state_trigger("pyscript.ok == '1'", """
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+'''
+    ) in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_decorator_error_in_module(pyscript, caplog):
+    """An error in a decorator that a module applies points at the decorator in the module."""
+    pyscript.add_file(
+        "modules/wrappers.py",
+        """
+def wrap(func):
+    @state_active("pyscript.a == '1'")
+    def inner():
+        func()
+    return inner
+""",
+    )
+    await pyscript.start("""
+import wrappers
+
+@wrappers.wrap
+def func1():
+    pass
+""")
+    await pyscript.wait_exception(ValueError, match="@state_active: needs at least one trigger decorator")
+    assert (
+        """modules/wrappers.py", line 3, in modules.wrappers
+    @state_active("pyscript.a == '1'")
+     ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+ValueError: @state_active: needs at least one trigger decorator
+"""
+    ) in caplog.text
 
 
 TRIGGER_COMMENT_SOURCE = r"""
