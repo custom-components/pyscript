@@ -205,6 +205,19 @@ ZeroDivisionError: division by zero"""
 
 
 @pytest.mark.asyncio
+async def test_traceback_starts_in_script(pyscript, caplog):
+    """A traceback starts at the script, not in the pyscript code that caught the exception."""
+    await pyscript.start("""
+@time_trigger("startup")
+def func1():
+    1 / 0
+""")
+    await pyscript.wait_exception(ZeroDivisionError)
+    msg = next(rec.getMessage() for rec in caplog.records if "ZeroDivisionError" in rec.getMessage())
+    assert msg.splitlines()[1].endswith('hello.py", line 4, in func1')
+
+
+@pytest.mark.asyncio
 async def test_decorator_errors_missing_arg(pyscript):
     """Test decorator syntax and run-time errors."""
     await pyscript.start("""

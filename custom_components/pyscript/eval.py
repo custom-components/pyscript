@@ -2979,6 +2979,8 @@ class EvalExceptionFormatter:
         self.current_func: str | None = None
         self.current_code_list: list[str] | None = None
         self.current_filename: str | None = None
+        # the frames of the stack up to the last script frame
+        self.script_frames = 0
         self.lineno: int = 1
         self.col_offset: int = 0
         self.end_col_offset: int = 0
@@ -3071,6 +3073,9 @@ class EvalExceptionFormatter:
 
     def ast_frame(self, ctx: AstEval) -> None:
         """Add or replace a frame that points to AST source."""
+        if not self.script_frames:
+            # the frames before the first script frame are pyscript's own, which caught the exception
+            del self.stack[:]
         source = ctx.get_global_ctx().source or ""
         code_list = self.current_code_list or source.splitlines()
         if code_list and self.lineno <= len(code_list):
@@ -3100,3 +3105,4 @@ class EvalExceptionFormatter:
             self.stack[-1] = new_frame
         else:
             self.stack.append(new_frame)
+        self.script_frames = len(self.stack)
