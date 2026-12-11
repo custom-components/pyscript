@@ -1758,7 +1758,8 @@ occurs.
 ``task.name2id(name=None)``
   Returns the task id given a name that task previously passed to ``task.unique``. A ``NameError`` exception
   is raised if the task name is unknown. With no arguments it returns a dict mapping all names to task ids.
-  The names are specific to the current global context.
+  It only finds tasks that were registered with ``task.unique()`` in the calling file's scope. See
+  `this section <#task-unique-function>`__ for how scopes work.
 
 ``task.wait(task_set)``
   Waits until the given set of tasks complete. This function calls ``asyncio.wait``, so it takes the same arguments.
@@ -1819,8 +1820,17 @@ Task unique
   killed if another task that is running previously called ``task.unique`` with the same
   ``task_name``.
 
-Note that ``task.unique`` is specific to the current global context, so names used in one
-global context will not affect another.
+Each pyscript file (whether top-level script file, module file, app file or Jupyter session) has its
+own scope for ``task.unique()`` and one file calling ``task.unique()`` can't interact with the calls
+made in another file. If two scripts call ``task.unique("my_task_name")``, neither one kills the task
+that the other guarded with the same ``task.unique("my_task_name")``. When a script calls a module
+function that calls ``task.unique()``, the module's scope applies, so two scripts that call that
+module function can kill each other's tasks because they are both registered in the module's scope.
+
+Separately, if you want ``task.unique()`` calls to apply uniquely to a specific entity and not be
+affected by the same shared code running on behalf of other entities, then you can derive a task name
+for ``task.unique()`` that is specific to that particular entity, such as
+``task.unique(f"some_action.{entity_id}")``.
 
 Once a task calls ``task.unique`` with a name, that name can be used to look up the task
 id by name using ``task.name2id``. So even if ``task.unique`` is not used to kill a prior
@@ -2129,6 +2139,8 @@ Pyscript supports importing two types of packages or modules:
   will cause all of the module files to be unloaded, and any scripts or apps that import that module
   will be reloaded. Imports of pyscript modules and packages are not affected by the ``allow_all_imports``
   setting - if a file is in the ``<config>/pyscript/modules`` folder then it can be imported.
+  In a module function, ``task.unique()`` and ``task.name2id()`` are scoped to the module file, not to
+  the caller of the module function. See `this section <#task-unique-function>`__ for more info.
 
   Package-style layout is also supported where a PACKAGE is defined in
   ``<config>/pyscript/modules/PACKAGE/__init__.py``, and that file can, in turn,
