@@ -3082,7 +3082,7 @@ class EvalExceptionFormatter:
                         self.current_code_list = ctx.code_list
 
                     for val in frame.f_locals.values():
-                        if isinstance(val, (ast.expr, ast.stmt)) and hasattr(val, "lineno"):
+                        if isinstance(val, (ast.expr, ast.stmt, ast.keyword)) and hasattr(val, "lineno"):
                             self.lineno = val.lineno
                             self.col_offset = val.col_offset
                             self.end_col_offset = val.end_col_offset

@@ -92,7 +92,23 @@ class Decorator(ABC):
             self.args = self.args_schema(self.raw_args)
             self.kwargs = self.kwargs_schema(self.raw_kwargs)
         except vol.Invalid as err:
-            raise TypeError(f"@{self.name}: {err}") from None
+            # point the error at the argument it is about, if there is one
+            arg = self._arg_node(err.path)
+            self.ast_node = arg or self.ast_node
+            # the underline shows which argument it is; a longer path still says where in it
+            msg = err.msg if arg is not None and len(err.path) == 1 else str(err)
+            raise TypeError(f"@{self.name}: {msg}") from None
+
+    def _arg_node(self, path: list) -> ast.AST | None:
+        """Return the argument at the start of path (index or keyword) in the decorator call, if written there."""
+        if not path or not isinstance(self.ast_node, ast.Call):
+            return None
+        key, call = path[0], self.ast_node
+        if isinstance(key, str):
+            return next((kw for kw in call.keywords if kw.arg == key), None)
+        if not isinstance(key, int) or any(isinstance(arg, ast.Starred) for arg in call.args[: key + 1]):
+            return None
+        return call.args[key] if key < len(call.args) else None
 
     async def start(self):  # noqa: B027
         """Start the decorator."""

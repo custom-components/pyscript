@@ -298,13 +298,13 @@ def func10():
     pass
 """)
     await pyscript.wait_exception(
-        TypeError, match="@state_trigger: argument 1 should be a string, or list, or set"
+        TypeError, match="@state_trigger: should be a string, or a list or set of strings"
     )
     assert (
         """\
     @state_trigger([None])
-     ~~~~~~~~~~~~~^^^^^^^^
-TypeError: @state_trigger: argument 1 should be a string, or list, or set
+                   ^^^^^^
+TypeError: @state_trigger: should be a string, or a list or set of strings
 """
     ) in caplog.text
 
@@ -318,13 +318,13 @@ def func11():
     pass
 """)
     await pyscript.wait_exception(
-        TypeError, match="@state_trigger: argument 1 should be a string, or list, or set"
+        TypeError, match="@state_trigger: should be a string, or a list or set of strings"
     )
     assert (
         """\
     @state_trigger(False)
-     ~~~~~~~~~~~~~^^^^^^^
-TypeError: @state_trigger: argument 1 should be a string, or list, or set
+                   ^^^^^
+TypeError: @state_trigger: should be a string, or a list or set of strings
 """
     ) in caplog.text
 
@@ -359,8 +359,8 @@ def func6():
     assert (
         """\
     @time_trigger("wrong arg type", 50)
-     ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
-TypeError: @time_trigger: expected str at '[1]'
+                                    ^^
+TypeError: @time_trigger: expected str
 """
     ) in caplog.text
 
@@ -377,8 +377,8 @@ def func7():
     assert (
         """\
     @time_trigger("invalid kwargs", arg=10)
-     ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
-TypeError: @time_trigger: not a valid option at 'arg'
+                                    ^^^^^^
+TypeError: @time_trigger: not a valid option
 """
     ) in caplog.text
 
@@ -395,8 +395,8 @@ def func7():
     assert (
         """\
     @task_unique("invalid kwargs", arg=10)
-     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
-TypeError: @task_unique: not a valid option at 'arg'
+                                   ^^^^^^
+TypeError: @task_unique: not a valid option
 """
     ) in caplog.text
 
@@ -413,8 +413,8 @@ def func7():
     assert (
         """\
     @state_trigger("abc.xyz", kwargs=10)
-     ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
-TypeError: @state_trigger: should be type dict at 'kwargs'
+                              ^^^^^^^^^
+TypeError: @state_trigger: should be type dict
 """
     ) in caplog.text
 
@@ -431,8 +431,8 @@ def func7():
     assert (
         """\
     @state_trigger("abc.xyz", watch=10)
-     ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
-TypeError: @state_trigger: should be type list or set at 'watch'
+                              ^^^^^^^^
+TypeError: @state_trigger: should be type list or set
 """
     ) in caplog.text
 
@@ -554,6 +554,23 @@ def func1():
      ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
 ValueError: @state_active: needs at least one trigger decorator
 """
+    ) in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_decorator_error_with_star_kwargs(pyscript, caplog):
+    """An error about keyword arguments passed with ** underlines the whole decorator."""
+    await pyscript.start("""
+@time_trigger("startup", **{"arg": 1})
+def func1():
+    pass
+""")
+    await pyscript.wait_exception(TypeError, match="@time_trigger: not a valid option")
+    assert (
+        """\
+    @time_trigger("startup", **{"arg": 1})
+     ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: @time_trigger: not a valid option"""
     ) in caplog.text
 
 
