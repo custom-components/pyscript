@@ -485,6 +485,21 @@ AUGASSIGN_OPS = {
 }
 
 
+# the function for each comparison operator
+COMPARE_OPS = {
+    ast.Eq: operator.eq,
+    ast.NotEq: operator.ne,
+    ast.Lt: operator.lt,
+    ast.LtE: operator.le,
+    ast.Gt: operator.gt,
+    ast.GtE: operator.ge,
+    ast.Is: operator.is_,
+    ast.IsNot: operator.is_not,
+    ast.In: lambda left, right: left in right,
+    ast.NotIn: lambda left, right: left not in right,  # codespell:ignore notin
+}
+
+
 # special methods that pyscript leaves as they are: it calls __init__ and __new__ itself, __del__
 # runs whenever the object is freed, Python calls __getattribute__, __setattr__ and __delattr__ for
 # every attribute access, which pyscript handles itself (eg, for @property), and the async ones
@@ -2004,6 +2019,10 @@ class AstEval:
         """Evaluate binary operator: *."""
         return (await self.aeval(arg0)) * (await self.aeval(arg1))
 
+    async def ast_binop_matmult(self, arg0, arg1):
+        """Evaluate binary operator: @."""
+        return (await self.aeval(arg0)) @ (await self.aeval(arg1))
+
     async def ast_binop_div(self, arg0, arg1):
         """Evaluate binary operator: /."""
         return (await self.aeval(arg0)) / (await self.aeval(arg1))
@@ -2055,62 +2074,21 @@ class AstEval:
 
     async def ast_unaryop_uadd(self, arg0):
         """Evaluate unary operator: +."""
-        return await self.aeval(arg0)
+        return +(await self.aeval(arg0))
 
     async def ast_unaryop_usub(self, arg0):
         """Evaluate unary operator: -."""
         return -(await self.aeval(arg0))
 
     async def ast_compare(self, arg):
-        """Evaluate comparison operators by calling function based on class."""
-        left = arg.left
-        for cmp_op, right in zip(arg.ops, arg.comparators):
-            name = "ast_cmpop_" + cmp_op.__class__.__name__.lower()
-            val = await getattr(self, name, self.ast_not_implemented)(left, right)
-            if not val:
+        """Evaluate a comparison, each operand once as in Python; the result is True or False."""
+        left = await self.aeval(arg.left)
+        for cmp_op, comparator in zip(arg.ops, arg.comparators):
+            right = await self.aeval(comparator)
+            if not COMPARE_OPS[type(cmp_op)](left, right):
                 return False
             left = right
         return True
-
-    async def ast_cmpop_eq(self, arg0, arg1):
-        """Evaluate comparison operator: ==."""
-        return (await self.aeval(arg0)) == (await self.aeval(arg1))
-
-    async def ast_cmpop_noteq(self, arg0, arg1):
-        """Evaluate comparison operator: !=."""
-        return (await self.aeval(arg0)) != (await self.aeval(arg1))
-
-    async def ast_cmpop_lt(self, arg0, arg1):
-        """Evaluate comparison operator: <."""
-        return (await self.aeval(arg0)) < (await self.aeval(arg1))
-
-    async def ast_cmpop_lte(self, arg0, arg1):
-        """Evaluate comparison operator: <=."""
-        return (await self.aeval(arg0)) <= (await self.aeval(arg1))
-
-    async def ast_cmpop_gt(self, arg0, arg1):
-        """Evaluate comparison operator: >."""
-        return (await self.aeval(arg0)) > (await self.aeval(arg1))
-
-    async def ast_cmpop_gte(self, arg0, arg1):
-        """Evaluate comparison operator: >=."""
-        return (await self.aeval(arg0)) >= (await self.aeval(arg1))
-
-    async def ast_cmpop_is(self, arg0, arg1):
-        """Evaluate comparison operator: is."""
-        return (await self.aeval(arg0)) is (await self.aeval(arg1))
-
-    async def ast_cmpop_isnot(self, arg0, arg1):
-        """Evaluate comparison operator: is not."""
-        return (await self.aeval(arg0)) is not (await self.aeval(arg1))
-
-    async def ast_cmpop_in(self, arg0, arg1):
-        """Evaluate comparison operator: in."""
-        return (await self.aeval(arg0)) in (await self.aeval(arg1))
-
-    async def ast_cmpop_notin(self, arg0, arg1):
-        """Evaluate comparison operator: not in."""
-        return (await self.aeval(arg0)) not in (await self.aeval(arg1))
 
     async def ast_boolop(self, arg):
         """Evaluate boolean operators and and or."""
