@@ -84,6 +84,10 @@ class DummyAstCtx:
         """Return test logger."""
         return self._logger
 
+    def raise_at(self, node, exc, global_ctx=None):
+        """Raise exc, as AstEval.raise_at does."""
+        raise exc
+
     def get_global_ctx_name(self) -> str:
         """Return global context name."""
         return "file.hello"

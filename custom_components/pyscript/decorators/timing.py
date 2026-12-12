@@ -441,15 +441,7 @@ class TimeTriggerDecorator(WaitUntilDecorator):
     """Implementation for @time_trigger."""
 
     name = "time_trigger"
-    # args_schema = vol.Schema(vol.All([vol.Coerce(str)], vol.Length(min=0)))
-    args_schema = vol.Schema(
-        vol.All(
-            vol.Length(min=0),
-            vol.All(
-                [str], msg="argument 2 should be a string"
-            ),  # Keep this wording for transition compatibility.
-        )
-    )
+    args_schema = vol.Schema([str])
 
     run_on_startup: bool = False
     run_on_shutdown: bool = False

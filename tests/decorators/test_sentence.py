@@ -456,7 +456,7 @@ async def test_sentence_trigger_invalid_timeout(pyscript, agent_manager, timeout
 def voice_hello():
     pass
 """)
-    await pyscript.wait_exception(TypeError, match="timeout")
+    await pyscript.wait_exception(TypeError, match="@sentence_trigger: value must be higher than 0")
     assert not agent_manager.triggers
 
 

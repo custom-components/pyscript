@@ -74,7 +74,8 @@ class ExpressionDecorator(Decorator, ABC):
         if not self.has_expression():
             raise AttributeError(f"{self} has no expression defined")
         try:
-            return await self._ast_expression.eval(state_vars)
+            # an error points at the decorator in the script, then at the expression
+            return await self.dm.await_at(self, self._ast_expression.eval(state_vars))
         except Exception as exc:
             await self.dm.handle_exception(exc)
             return False

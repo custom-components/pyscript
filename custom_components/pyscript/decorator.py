@@ -100,6 +100,8 @@ class DecoratorRegistry:
                 kwargs = {}
 
             decorator = know_decorator(args, kwargs)
+            decorator.ast_node = dec_expr
+            decorator.ast_global_ctx = ast_ctx.global_ctx
             return decorator
 
         return None
@@ -144,8 +146,8 @@ class DecoratorRegistry:
 
             dec_kwargs = {}
             func_args.remove(dec_name)
-            kwargs_schema_keys = dec_class.kwargs_schema.schema.keys()
-            for key in kwargs_schema_keys:
+            # by name, not by the schema markers, so an error names the argument plainly
+            for key in map(str, dec_class.kwargs_schema.schema.keys()):
                 if key in kwargs:
                     dec_kwargs[key] = kwargs[key]
                     found_args.add(key)

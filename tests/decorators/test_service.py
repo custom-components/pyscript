@@ -179,7 +179,7 @@ def invalid_description():
     pass
 """)
 
-    await pyscript.wait_exception(TypeError, match="keyword 'description'")
+    await pyscript.wait_exception(TypeError, match="@service: expected str or dict or None")
 
 
 @pytest.mark.asyncio
@@ -256,16 +256,65 @@ def call_service(domain=None, name=None, **kwargs):
 
 
 @pytest.mark.asyncio
-async def test_service_reload_error(pyscript):
-    """Test using a reserved name generates an error."""
+async def test_service_reload_error(hass, pyscript, caplog):
+    """A builtin service name is refused, pointing at the decorator; the same name in another domain isn't."""
     await pyscript.start("""
 @service
 def reload():
     pass
+
+@service("pyscript.jupyter_kernel_start")
+def func():
+    pass
+
+@service("Pyscript.Generate_Stubs")
+def func2():
+    pass
+
+@service("other.reload")
+def func3():
+    pass
 """)
 
-    await pyscript.wait_exception(
-        SyntaxError, match="function 'reload' defined in file.hello: @service conflicts with builtin service"
+    for _ in range(3):
+        await pyscript.wait_exception(ValueError, match="conflicts with builtin service pyscript.")
+    assert "conflicts with builtin service pyscript.generate_stubs" in caplog.text
+    assert hass.services.has_service("other", "reload")
+    assert (
+        """\
+    @service
+     ^^^^^^^
+ValueError: conflicts with builtin service pyscript.reload
+"""
+    ) in caplog.text
+    assert (
+        """\
+    @service("pyscript.jupyter_kernel_start")
+     ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: conflicts with builtin service pyscript.jupyter_kernel_start
+"""
+    ) in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_service_yaml_doc_string_error(pyscript, caplog):
+    """Bad yaml in a docstring points at the decorator."""
+    await pyscript.start('''
+@service
+def func():
+    """yaml
+fields: [
+"""
+    pass
+''')
+
+    await pyscript.wait_exception(ValueError, match="invalid yaml in docstring: ")
+    assert (
+        """\
+    @service
+     ^^^^^^^
+ValueError: invalid yaml in docstring: """
+        in caplog.text
     )
 
 
@@ -280,7 +329,7 @@ def func5():
 
     await pyscript.wait_exception(
         TypeError,
-        match="function 'func5' defined in file.hello: decorator @service argument 1 should be a string",
+        match="@service: argument 1 should be a string with one period",
     )
 
 

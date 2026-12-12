@@ -19,7 +19,7 @@ class TaskUniqueDecorator(CallHandlerDecorator, AutoKwargsDecorator):
     """Implementation for @task_unique."""
 
     name = "task_unique"
-    args_schema = vol.Schema(vol.All([str], vol.Length(min=1, max=1)))
+    args_schema = vol.Schema(vol.All([str], vol.Length(min=1, max=1, msg="expected 1 argument")))
     kwargs_schema = vol.Schema({vol.Optional("kill_me", default=False): cv.boolean})
 
     kill_me: bool
