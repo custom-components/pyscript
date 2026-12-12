@@ -277,21 +277,21 @@ def func3():
 """)
 
     for _ in range(3):
-        await pyscript.wait_exception(ValueError, match="conflicts with builtin service pyscript.")
-    assert "conflicts with builtin service pyscript.generate_stubs" in caplog.text
+        await pyscript.wait_exception(ValueError, match="@service: conflicts with builtin service pyscript.")
+    assert "@service: conflicts with builtin service pyscript.generate_stubs" in caplog.text
     assert hass.services.has_service("other", "reload")
     assert (
         """\
     @service
      ^^^^^^^
-ValueError: conflicts with builtin service pyscript.reload
+ValueError: @service: conflicts with builtin service pyscript.reload
 """
     ) in caplog.text
     assert (
         """\
     @service("pyscript.jupyter_kernel_start")
      ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-ValueError: conflicts with builtin service pyscript.jupyter_kernel_start
+ValueError: @service: conflicts with builtin service pyscript.jupyter_kernel_start
 """
     ) in caplog.text
 
@@ -308,12 +308,12 @@ fields: [
     pass
 ''')
 
-    await pyscript.wait_exception(ValueError, match="invalid yaml in docstring: ")
+    await pyscript.wait_exception(ValueError, match="@service: invalid yaml in docstring: ")
     assert (
         """\
     @service
      ^^^^^^^
-ValueError: invalid yaml in docstring: """
+ValueError: @service: invalid yaml in docstring: """
         in caplog.text
     )
 

@@ -119,7 +119,7 @@ class ServiceDecorator(RequestResponseDecorator):
             SERVICE_JUPYTER_KERNEL_START,
             SERVICE_GENERATE_STUBS,
         ):
-            raise ValueError(f"conflicts with builtin service {DOMAIN}.{name}")
+            raise ValueError(f"@{self.name}: conflicts with builtin service {DOMAIN}.{name}")
 
         ast_funcdef = self.dm.eval_func.func_def
         args = ast_funcdef.args
@@ -155,7 +155,7 @@ class ServiceDecorator(RequestResponseDecorator):
                 self.description = yaml.safe_load(file_desc) or OrderedDict()
                 file_desc.close()
             except Exception as exc:
-                raise ValueError(f"invalid yaml in docstring: {exc}") from None
+                raise ValueError(f"@{self.name}: invalid yaml in docstring: {exc}") from None
         else:
             annotations = {arg.arg: arg.annotation for arg in args.args + args.kwonlyargs}
             fields = OrderedDict()

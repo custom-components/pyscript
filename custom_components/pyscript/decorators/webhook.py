@@ -117,7 +117,7 @@ class WebhookTriggerDecorator(_WebhookDecoratorBase, WaitUntilDecorator):
         existing = next(iter(triggers))
         if existing.local_only != self.local_only or existing.methods != self.methods:
             raise ValueError(
-                f"'{self.webhook_id}' conflicts with existing "
+                f"@{self.name}: '{self.webhook_id}' conflicts with existing "
                 f"'{existing.dm.ast_ctx.get_global_ctx_name()}.{existing.dm.func_name}' "
                 f"(local_only={existing.local_only}, methods={existing.methods})"
             )

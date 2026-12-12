@@ -120,7 +120,9 @@ def func_local_a():
 def func_local_b():
     pass
 """)
-    await pyscript.wait_exception(ValueError, match="'conflict_local' conflicts with existing")
+    await pyscript.wait_exception(
+        ValueError, match="@webhook_trigger: 'conflict_local' conflicts with existing"
+    )
 
 
 @pytest.mark.asyncio
@@ -135,18 +137,20 @@ def func_methods_a():
 def func_methods_b():
     pass
 """)
-    await pyscript.wait_exception(ValueError, match="'conflict_methods' conflicts with existing")
+    await pyscript.wait_exception(
+        ValueError, match="@webhook_trigger: 'conflict_methods' conflicts with existing"
+    )
     # raised when the trigger starts, it points at the decorator too; the one that starts second conflicts
     assert (
         """\
     @webhook_trigger("conflict_methods", methods=["POST"])
      ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-ValueError: 'conflict_methods' conflicts with existing 'file.hello.func_methods_a'"""
+ValueError: @webhook_trigger: 'conflict_methods' conflicts with existing 'file.hello.func_methods_a'"""
         in caplog.text
         or """\
     @webhook_trigger("conflict_methods", methods=["GET"])
      ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-ValueError: 'conflict_methods' conflicts with existing 'file.hello.func_methods_b'"""
+ValueError: @webhook_trigger: 'conflict_methods' conflicts with existing 'file.hello.func_methods_b'"""
         in caplog.text
     )
 
@@ -163,7 +167,9 @@ def func_unset_a():
 def func_unset_b():
     pass
 """)
-    await pyscript.wait_exception(ValueError, match="'conflict_unset' conflicts with existing")
+    await pyscript.wait_exception(
+        ValueError, match="@webhook_trigger: 'conflict_unset' conflicts with existing"
+    )
 
 
 # --- @webhook_handler ---
