@@ -34,9 +34,12 @@ repos:
         files: ^(custom_components|tests)/.+\.py$
         additional_dependencies:
           - pylint_strict_informational
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.17.1
+  # mypy runs in the dev environment, so it checks against the installed Home Assistant
+  - repo: local
     hooks:
       - id: mypy
         name: mypy
+        entry: mypy custom_components/pyscript tests
+        language: system
+        pass_filenames: false
         files: ^(custom_components|tests)/.+\.py$

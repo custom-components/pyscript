@@ -7,7 +7,7 @@ import logging
 import traceback
 from typing import ClassVar
 
-from homeassistant.core import Context, SupportsResponse
+from homeassistant.core import Context, HomeAssistant, SupportsResponse
 
 from .const import LOGGER_PATH
 
@@ -18,9 +18,9 @@ class Function:
     """Define function handler functions."""
 
     #
-    # Global hass instance
+    # Global hass instance, set by init()
     #
-    hass = None
+    hass: ClassVar[HomeAssistant]
 
     #
     # Mappings of tasks ids <-> task names

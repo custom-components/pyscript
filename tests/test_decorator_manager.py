@@ -102,7 +102,7 @@ class DummyManager(DecoratorManager):
 
     def __init__(self, ast_ctx: DummyAstCtx, name: str = "file.hello.func") -> None:
         """Initialize the dummy manager."""
-        super().__init__(ast_ctx, name)
+        super().__init__(ast_ctx, name)  # type: ignore[arg-type]  # a stand-in for AstEval
         self.dispatched: list[DispatchData] = []
 
     async def dispatch(self, data: DispatchData) -> None:
@@ -394,7 +394,7 @@ class FakeFunctionDecoratorManager:
         self.ast_ctx = ast_ctx
         self.func_var = func_var
         self.status = DecoratorManagerStatus.INIT
-        self.added = []
+        self.added: list = []
         self.validate_calls = 0
         self.start_calls = 0
         self.stop_calls = 0
@@ -431,7 +431,11 @@ def make_dispatch_data(
     hass_context: Context | None = None,
 ) -> DispatchData:
     """Build DispatchData from test doubles."""
-    return DispatchData(func_args, call_ast_ctx=call_ast_ctx, hass_context=hass_context)
+    return DispatchData(
+        func_args,
+        call_ast_ctx=call_ast_ctx,  # type: ignore[arg-type]  # a stand-in for AstEval
+        hass_context=hass_context,
+    )
 
 
 def setup_global_context_function_hass(hass: HomeAssistant, config_data: dict | None = None) -> None:

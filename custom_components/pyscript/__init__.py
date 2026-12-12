@@ -1,7 +1,7 @@
 """Component to allow running Python scripts."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 import glob
 import ipaddress
 import json
@@ -18,6 +18,7 @@ from typing import Any
 import voluptuous as vol
 from watchdog.events import DirModifiedEvent, FileSystemEvent, FileSystemEventHandler
 import watchdog.observers
+from watchdog.observers.api import BaseObserver
 
 from homeassistant.config import async_hass_config_yaml
 from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
@@ -30,6 +31,7 @@ from homeassistant.const import (
 from homeassistant.core import Event as HAEvent, HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 import homeassistant.helpers.config_validation as cv
+from homeassistant.helpers.event import EventStateChangedData
 from homeassistant.helpers.restore_state import DATA_RESTORE_STATE
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType, NoEventData
@@ -122,7 +124,7 @@ async def restore_state(hass: HomeAssistant) -> None:
         # pyscript states have no registry entry
         last_states = getattr(restore_data, "last_states_by_entity_id", None)
         if last_states is None:
-            last_states = restore_data.last_states
+            last_states = restore_data.last_states  # type: ignore[attr-defined]  # HA < 2026.11
         for entity_id, value in last_states.items():
             if entity_id.startswith("pyscript."):
                 last_state = value.state
@@ -186,7 +188,7 @@ def start_global_contexts(global_ctx_only: str | None = None) -> None:
 async def watchdog_start(
     hass: HomeAssistant,
     pyscript_folder: str,
-    reload_scripts_handler: Callable[[ServiceCall], Awaitable[None]],
+    reload_scripts_handler: Callable[[ServiceCall | None], Awaitable[None]],
 ) -> None:
     """Start watchdog thread to look for changed files in pyscript_folder."""
     if WATCHDOG_TASK in hass.data[DOMAIN]:
@@ -196,7 +198,7 @@ async def watchdog_start(
         """Class for handling watchdog events."""
 
         def __init__(
-            self, watchdog_q: asyncio.Queue, observer: watchdog.observers.ObserverType, path: str
+            self, watchdog_q: asyncio.Queue[FileSystemEvent], observer: BaseObserver, path: str
         ) -> None:
             self.watchdog_q = watchdog_q
             self._observer = observer
@@ -241,7 +243,7 @@ async def watchdog_start(
             """File deleted."""
             self.process(event)
 
-    async def task_watchdog(watchdog_q: asyncio.Queue) -> None:
+    async def task_watchdog(watchdog_q: asyncio.Queue[FileSystemEvent]) -> None:
         def check_event(event: FileSystemEvent, do_reload: bool) -> bool:
             """Check if event should trigger a reload."""
             if event.is_directory:
@@ -252,7 +254,7 @@ async def watchdog_start(
             # only reload if it's a script, yaml, or requirements.txt file
             # also check dest_path: atomic saves (tempfile + os.replace) surface
             # as a moved event whose src_path is an unrelated temp name
-            paths = (event.src_path, event.dest_path)
+            paths = (os.fsdecode(event.src_path), os.fsdecode(event.dest_path))
             for valid_suffix in [".py", ".yaml"]:
                 if any(path.endswith(valid_suffix) for path in paths):
                     return True
@@ -286,7 +288,7 @@ async def watchdog_start(
             except Exception:
                 _LOGGER.error("task_watchdog: got exception %s", traceback.format_exc(-1))
 
-    watchdog_q = asyncio.Queue(0)
+    watchdog_q: asyncio.Queue[FileSystemEvent] = asyncio.Queue(0)
     observer = watchdog.observers.Observer()
     if observer is not None:
         # don't run watchdog when we are testing (Observer() patches to None)
@@ -347,7 +349,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
     await install_requirements(hass, config_entry, pyscript_folder)
     await load_scripts(hass, config_entry.data, global_ctx_only=global_ctx_only)
 
-    async def reload_scripts_handler(call: ServiceCall) -> None:
+    async def reload_scripts_handler(call: ServiceCall | None) -> None:
         """Handle reload service calls."""
         _LOGGER.debug("reload: yaml, reloading scripts, and restarting")
 
@@ -364,7 +366,13 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
         start_global_contexts(global_ctx_only=global_ctx_only)
 
-    async_register_admin_service(hass, DOMAIN, SERVICE_RELOAD, reload_scripts_handler, ADMIN_SERVICE_SCHEMA)
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_RELOAD,
+        reload_scripts_handler,
+        ADMIN_SERVICE_SCHEMA,  # type: ignore[arg-type]  # HA >= 2026.11 aliases voluptuous to probatio
+    )
 
     async def generate_stubs_service(call: ServiceCall) -> dict[str, Any]:
         """Generate pyscript IDE stub files."""
@@ -408,7 +416,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         DOMAIN,
         SERVICE_GENERATE_STUBS,
         generate_stubs_service,
-        ADMIN_SERVICE_SCHEMA,
+        ADMIN_SERVICE_SCHEMA,  # type: ignore[arg-type]  # HA >= 2026.11 aliases voluptuous to probatio
         supports_response=SupportsResponse.ONLY,
     )
 
@@ -448,20 +456,20 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         DOMAIN,
         SERVICE_JUPYTER_KERNEL_START,
         jupyter_kernel_start,
-        JUPYTER_KERNEL_START_SCHEMA,
+        JUPYTER_KERNEL_START_SCHEMA,  # type: ignore[arg-type]  # HA >= 2026.11 aliases voluptuous to probatio
         supports_response=SupportsResponse.OPTIONAL,
     )
 
-    async def state_changed(event: HAEvent) -> None:
+    async def state_changed(event: HAEvent[EventStateChangedData]) -> None:
         var_name = event.data["entity_id"]
-        if event.data.get("new_state", None):
-            new_val = StateVal(event.data["new_state"])
+        if new_state := event.data.get("new_state"):
+            new_val = StateVal(new_state)
         else:
             # state variable has been deleted
             new_val = None
 
-        if event.data.get("old_state", None):
-            old_val = StateVal(event.data["old_state"])
+        if old_state := event.data.get("old_state"):
+            old_val = StateVal(old_state)
         else:
             # no previous state
             old_val = None
@@ -546,7 +554,7 @@ async def unload_scripts(global_ctx_only: str | None = None, unload_all: bool = 
 
 @bind_hass
 async def load_scripts(
-    hass: HomeAssistant, config_data: dict[str, Any], global_ctx_only: str | None = None
+    hass: HomeAssistant, config_data: Mapping[str, Any], global_ctx_only: str | None = None
 ) -> None:
     """Load all python scripts in FOLDER."""
 
@@ -581,7 +589,7 @@ async def load_scripts(
     pyscript_dir = hass.config.path(FOLDER)
 
     def glob_read_files(
-        load_paths: list[tuple[str, str, bool, bool]], apps_config: dict[str, Any]
+        load_paths: list[tuple[str, str, bool, bool]], apps_config: dict[str, Any] | None
     ) -> dict[str, SourceFile]:
         """Expand globs and read all the source files."""
         ctx2source = {}
@@ -653,16 +661,16 @@ async def load_scripts(
 
         return ctx2source
 
-    load_paths = [
+    load_paths: list[tuple[str, str, bool, bool]] = [
         # path, glob, check_config, autoload
-        ["", "*.py", False, True],
-        ["apps", "*/__init__.py", True, True],
-        ["apps", "*.py", True, True],
-        ["apps", "*/**/*.py", False, False],
-        ["modules", "*/__init__.py", False, False],
-        ["modules", "*.py", False, False],
-        ["modules", "*/**/*.py", False, False],
-        ["scripts", "**/*.py", False, True],
+        ("", "*.py", False, True),
+        ("apps", "*/__init__.py", True, True),
+        ("apps", "*.py", True, True),
+        ("apps", "*/**/*.py", False, False),
+        ("modules", "*/__init__.py", False, False),
+        ("modules", "*.py", False, False),
+        ("modules", "*/**/*.py", False, False),
+        ("scripts", "**/*.py", False, True),
     ]
 
     #
@@ -743,10 +751,10 @@ async def load_scripts(
                 ctx2imports[ctx_name].update(import_recurse(imp_name, visited, ctx2imports))
             return ctx2imports[ctx_name]
 
-        ctx2imports = {}
+        ctx2imports: dict[str, set[str]] = {}
         for global_ctx_name, global_ctx in ctx_all.items():
             if global_ctx_name not in ctx2imports:
-                visited = set()
+                visited: set[str] = set()
                 import_recurse(global_ctx_name, visited, ctx2imports)
             for mod_name in ctx2imports.get(global_ctx_name, set()):
                 parts = mod_name.split(".")

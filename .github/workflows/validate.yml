@@ -57,4 +57,4 @@ jobs:
           python-version: "3.14"
           allow-prereleases: true
       - run: python3 -m pip install -r tests/requirements_test.txt
-      - run: mypy custom_components/pyscript/*.py tests/*.py
+      - run: mypy custom_components/pyscript tests

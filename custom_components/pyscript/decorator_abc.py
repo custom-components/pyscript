@@ -161,7 +161,7 @@ class DecoratorManager(ABC):
     def get_decorators[DT](self, decorator_type: type[DT] | None = None) -> list[DT]:
         """Get decorators of a specific type."""
         if decorator_type is None:
-            return self._decorators.copy()
+            return self._decorators.copy()  # type: ignore[return-value]
         return [dec for dec in self._decorators if isinstance(dec, decorator_type)]
 
     async def validate(self) -> None:

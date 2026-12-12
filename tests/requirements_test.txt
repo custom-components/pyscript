@@ -5,7 +5,7 @@ hassil==3.12.1
 home-assistant-intents==2026.10.27
 watchdog==6.0.0
 mock-open==1.4.0
-mypy==1.10.1
+mypy==2.4.1
 pre-commit==3.7.1
 pytest==9.0.3
 pytest-cov==7.1.0
@@ -13,3 +13,5 @@ pytest-homeassistant==2026.11.0
 ruff==0.15.12
 pylint==3.3.4
 pylint-strict-informational==0.1
+types-croniter==6.0.0.20250809
+types-PyYAML==6.0.12.20261206

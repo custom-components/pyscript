@@ -29,6 +29,7 @@ from .function import Function
 from .state import STATE_VIRTUAL_ATTRS, State, StateVal, state_val_attributes
 
 if TYPE_CHECKING:
+    from .decorator_abc import Decorator
     from .global_ctx import GlobalContext
 
 type SymTable = dict[str, Any]
@@ -186,7 +187,7 @@ BUILTIN_AST_FUNCS_FACTORY = {
 class EvalStopFlow:
     """Denotes a statement or action that stops execution flow, eg: return, break etc."""
 
-    _name = None
+    _name: str | None = None
 
     def name(self):
         """Return short name."""
@@ -681,13 +682,13 @@ class EvalFunc:
         self.global_ctx = global_ctx
         self.global_ctx_name = global_ctx.get_name()
         self.logger = logging.getLogger(LOGGER_PATH + "." + self.global_ctx_name)
-        self.defaults = []
-        self.kw_defaults = []
-        self.dm_decorators = []
-        self.global_names = set()
-        self.nonlocal_names = set()
+        self.defaults: list[Any] = []
+        self.kw_defaults: list[dict[str, Any]] = []
+        self.dm_decorators: list[Decorator] = []
+        self.global_names: set[str] = set()
+        self.nonlocal_names: set[str] = set()
         self.local_names = None
-        self.local_sym_table = {}
+        self.local_sym_table: SymTable = {}
         self.doc_string = ast.get_docstring(func_def)
         self.num_posonly_arg = len(self.func_def.args.posonlyargs)
         self.num_posn_arg = self.num_posonly_arg + len(self.func_def.args.args) - len(self.defaults)
@@ -1036,7 +1037,7 @@ class AstEval:
         """Initialize an interpreter execution context."""
         self.name = name
         self.str = None
-        self.ast = None
+        self.ast: ast.AST | None = None
         self.global_ctx = global_ctx
         # global_ctx switches while a call runs a function from another file; owner_global_ctx
         # doesn't, so triggers created by that call are stopped when this context is reloaded
@@ -1052,7 +1053,7 @@ class AstEval:
         self.filename = name
         self.code_str: str | None = None
         self.code_list: list[str] | None = None
-        self.logger_handlers = set()
+        self.logger_handlers: set[logging.Handler] = set()
         self.logger = None
         self.set_logger_name(logger_name if logger_name is not None else self.name)
         self.config_entry = Function.hass.data.get(DOMAIN, {}).get(CONFIG_ENTRY, {})
@@ -2900,7 +2901,7 @@ class AstEval:
                 words.add(name)
         return words
 
-    async def eval(self, new_state_vars: dict[str, Any] | None = None, merge_local: bool = False) -> None:
+    async def eval(self, new_state_vars: dict[str, Any] | None = None, merge_local: bool = False) -> Any:
         """Execute parsed code, with the optional state variables added to the scope."""
         if new_state_vars:
             if not merge_local:
@@ -2939,14 +2940,15 @@ class EvalExceptionFormatter:
         self._build_stack(exc.__traceback__)
         if self.exc is not exc:
             self._build_stack(self.exc.__traceback__)
-        self.chained_msg: str | None = None
+        self.chained_msg: str = ""
         self.chained_exc: EvalExceptionFormatter | None = None
         # stop if the chain loops back, eg, after "raise exc" in "except StopIteration as exc"
         seen = set() if seen is None else seen
         seen.update((id(exc), id(self.exc)))
-        chained, chained_msg = self.exc.__cause__, traceback._cause_message
+        # traceback's own wording for chained exceptions, which it doesn't export
+        chained, chained_msg = self.exc.__cause__, traceback._cause_message  # type: ignore[attr-defined]
         if chained is None and not self.exc.__suppress_context__:
-            chained, chained_msg = self.exc.__context__, traceback._context_message
+            chained, chained_msg = self.exc.__context__, traceback._context_message  # type: ignore[attr-defined]
         elif chained is not None:
             # eg, "raise ValueError() from exc": the script frames are on what replaced exc, in the context
             context, walked = self.exc.__context__, set()
@@ -2993,12 +2995,13 @@ class EvalExceptionFormatter:
                 elif code.co_qualname == AstEval.call_func.__qualname__ and self.current_func is None:
                     self.current_func = frame.f_locals.get("func_name", None)
                 elif code.co_qualname == AstEval.parse.__qualname__ and isinstance(self.exc, SyntaxError):
-                    ctx = frame.f_locals.get("self")
+                    ctx: AstEval = frame.f_locals["self"]
                     self.current_code_list = ctx.code_list
                     self.current_filename = ctx.global_ctx.get_file_path() or ctx.filename
-                    self.lineno = self.exc.lineno
-                    self.col_offset = self.exc.offset - 1
-                    self.end_col_offset = self.exc.end_offset - 1
+                    # ast.parse() always sets the location
+                    self.lineno = self.exc.lineno or 1
+                    self.col_offset = (self.exc.offset or 1) - 1
+                    self.end_col_offset = (self.exc.end_offset or 1) - 1
                     self.ast_frame(ctx)
                     # cancel frames from ast.py
                     return
@@ -3011,7 +3014,7 @@ class EvalExceptionFormatter:
                     if raise_at:
                         # the error belongs to the script source; drop the internal frames that raised it
                         del self.stack[self.script_frames :]
-                    ctx = frame.f_locals.get("self")
+                    ctx = frame.f_locals["self"]
                     if raise_at and (node_ctx := frame.f_locals.get("global_ctx")):
                         self.current_filename = node_ctx.get_file_path() or ctx.filename
                         self.current_code_list = node_ctx.source.splitlines() if node_ctx.source else None
@@ -3025,11 +3028,14 @@ class EvalExceptionFormatter:
                         if isinstance(val, (ast.expr, ast.stmt, ast.keyword)) and hasattr(val, "lineno"):
                             self.lineno = val.lineno
                             self.col_offset = val.col_offset
-                            self.end_col_offset = val.end_col_offset
+                            self.end_col_offset = (
+                                val.end_col_offset if val.end_col_offset is not None else val.col_offset
+                            )
                             if (
                                 raise_at
                                 and val.end_lineno != val.lineno
-                                and val.lineno <= len(self.current_code_list or [])
+                                and self.current_code_list
+                                and val.lineno <= len(self.current_code_list)
                             ):
                                 # only its first line is shown: underline to the end of it
                                 self.end_col_offset = len(self.current_code_list[self.lineno - 1].rstrip())
@@ -3066,9 +3072,10 @@ class EvalExceptionFormatter:
             func = ctx.name
 
         new_frame = traceback.FrameSummary(
-            filename=self.current_filename,
+            # str() shows a missing name as None, as the traceback did before
+            filename=str(self.current_filename),
             lineno=self.lineno,
-            name=func,
+            name=str(func),
             colno=self.col_offset,
             line=codeline,
             lookup_line=False,

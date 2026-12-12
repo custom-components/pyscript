@@ -7,6 +7,7 @@ from collections import OrderedDict
 import copy
 import io
 import logging
+from typing import Any
 
 import voluptuous as vol
 import yaml
@@ -24,7 +25,7 @@ from .base import RequestResponseDecorator
 _LOGGER = logging.getLogger(__name__)
 
 # the UI input for a parameter annotated with a simple type
-_ANNOTATION_SELECTORS = {
+_ANNOTATION_SELECTORS: dict[str, dict[str, Any]] = {
     "bool": {"boolean": {}},
     "int": {"number": {}},
     "float": {"number": {"mode": "box", "step": "any"}},
@@ -137,7 +138,7 @@ class ServiceDecorator(RequestResponseDecorator):
         required = {name for name in params if name not in defaults}
 
         description = self.kwargs.get("description")
-        desc = description
+        desc: Any = description
         if description is None:
             desc = (ast.get_docstring(ast_funcdef) or f"pyscript function {ast_funcdef.name}()").lstrip(
                 " \n\r"
@@ -154,7 +155,7 @@ class ServiceDecorator(RequestResponseDecorator):
                 raise ValueError(f"@{self.name}: invalid yaml in docstring: {exc}") from None
         else:
             annotations = {arg.arg: arg.annotation for arg in args.args + args.kwonlyargs}
-            fields = OrderedDict()
+            fields: OrderedDict[str, Any] = OrderedDict()
             for name in params:
                 field = fields[name] = OrderedDict()
                 if name in required:

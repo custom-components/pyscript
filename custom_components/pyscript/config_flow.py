@@ -1,12 +1,12 @@
 """Config flow for pyscript."""
 
 import json
-from typing import Any, Dict
+from typing import Any
 
 import voluptuous as vol
 
 from homeassistant import config_entries
-from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
+from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry, ConfigFlowResult
 from homeassistant.core import callback
 
 from .const import (
@@ -35,7 +35,7 @@ class PyscriptOptionsConfigFlow(config_entries.OptionsFlow):
         self._conf_app_id: str | None = None
         self._show_form = False
 
-    async def async_step_init(self, user_input: Dict[str, Any] = None) -> Dict[str, Any]:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Manage the pyscript options."""
         if self.config_entry.source == SOURCE_IMPORT:
             self._show_form = True
@@ -44,7 +44,7 @@ class PyscriptOptionsConfigFlow(config_entries.OptionsFlow):
         if user_input is None:
             return self.async_show_form(
                 step_id="init",
-                data_schema=vol.Schema(
+                data_schema=vol.Schema(  # type: ignore[arg-type]  # HA >= 2026.11 aliases voluptuous to probatio
                     {
                         vol.Optional(name, default=self.config_entry.data.get(name, False)): bool
                         for name in CONF_BOOL_ALL
@@ -66,20 +66,23 @@ class PyscriptOptionsConfigFlow(config_entries.OptionsFlow):
         return await self.async_step_no_update()
 
     async def async_step_no_ui_configuration_allowed(
-        self, user_input: Dict[str, Any] = None
-    ) -> Dict[str, Any]:
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Tell user no UI configuration is allowed."""
         if self._show_form:
             self._show_form = False
-            return self.async_show_form(step_id="no_ui_configuration_allowed", data_schema=vol.Schema({}))
+            return self.async_show_form(
+                step_id="no_ui_configuration_allowed",
+                data_schema=vol.Schema({}),  # type: ignore[arg-type]
+            )
 
         return self.async_create_entry(title="", data={})
 
-    async def async_step_no_update(self, user_input: Dict[str, Any] = None) -> Dict[str, Any]:
+    async def async_step_no_update(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Tell user no update to process."""
         if self._show_form:
             self._show_form = False
-            return self.async_show_form(step_id="no_update", data_schema=vol.Schema({}))
+            return self.async_show_form(step_id="no_update", data_schema=vol.Schema({}))  # type: ignore[arg-type]
 
         return self.async_create_entry(title="", data={})
 
@@ -96,7 +99,7 @@ class PyscriptConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Get the options flow for this handler."""
         return PyscriptOptionsConfigFlow()
 
-    async def async_step_user(self, user_input: Dict[str, Any] = None) -> Dict[str, Any]:
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Handle a flow initialized by the user."""
         if user_input is not None:
             if len(self.hass.config_entries.async_entries(DOMAIN)) > 0:
@@ -105,9 +108,9 @@ class PyscriptConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(DOMAIN)
             return self.async_create_entry(title=DOMAIN, data=user_input)
 
-        return self.async_show_form(step_id="user", data_schema=PYSCRIPT_SCHEMA)
+        return self.async_show_form(step_id="user", data_schema=PYSCRIPT_SCHEMA)  # type: ignore[arg-type]
 
-    async def async_step_import(self, import_config: Dict[str, Any] = None) -> Dict[str, Any]:
+    async def async_step_import(self, import_config: dict[str, Any]) -> ConfigFlowResult:
         """Import a config entry from configuration.yaml."""
         # Convert OrderedDict to dict
         import_config = json.loads(json.dumps(import_config))

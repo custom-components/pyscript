@@ -24,7 +24,7 @@ try:
     )
 except ImportError:
     # HA < 2026.5
-    from homeassistant.helpers.template import (  # type: ignore[no-redef]
+    from homeassistant.helpers.template import (  # type: ignore[no-redef,attr-defined]
         _SENTINEL,
         forgiving_boolean,
         forgiving_float as _forgiving_float,
@@ -110,23 +110,23 @@ class StateVal(str):
         """Return the last time the integration set the state."""
         return self.__dict__[STATE_VAL_CORE_STATE][3]
 
-    def as_float(self, default: float = TYPECAST_SENTINEL) -> float:
+    def as_float(self, default: Any = TYPECAST_SENTINEL) -> float:
         """Return the state converted to float via the forgiving helper."""
         return TypeCastExtension.forgiving_float(self, default=default)
 
-    def as_int(self, default: int = TYPECAST_SENTINEL, base: int = 10) -> int:
+    def as_int(self, default: Any = TYPECAST_SENTINEL, base: int = 10) -> int:
         """Return the state converted to int via the forgiving helper."""
         return TypeCastExtension.forgiving_int(self, default=default, base=base)
 
-    def as_bool(self, default: bool = _SENTINEL) -> bool:
+    def as_bool(self, default: Any = _SENTINEL) -> bool:
         """Return the state converted to bool via the forgiving helper."""
         return forgiving_boolean(self, default=default)
 
-    def as_round(self, precision: int = 0, method: str = "common", default: float = MATH_SENTINEL) -> float:
+    def as_round(self, precision: int = 0, method: str = "common", default: Any = MATH_SENTINEL) -> float:
         """Return the rounded state value via the forgiving helper."""
         return MathExtension.forgiving_round(self, precision=precision, method=method, default=default)
 
-    def as_datetime(self, default: datetime = _SENTINEL) -> datetime:
+    def as_datetime(self, default: Any = _SENTINEL) -> datetime:
         """Return the state converted to a datetime, matching the forgiving template behaviour."""
         try:
             return dt_util.parse_datetime(self, raise_on_error=True)
@@ -171,7 +171,7 @@ class State:
     #
     # notify message queues by variable
     #
-    notify: ClassVar[dict[str, dict[asyncio.Queue, list[str]]]] = {}
+    notify: ClassVar[dict[str, dict[asyncio.Queue, set[str]]]] = {}
 
     #
     # Last value of state variable notifications.  We maintain this
