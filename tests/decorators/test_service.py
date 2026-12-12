@@ -319,18 +319,34 @@ ValueError: @service: invalid yaml in docstring: """
 
 
 @pytest.mark.asyncio
-async def test_service_wrong_arg_type(pyscript):
-    """Test a non-string service name generates an error."""
+async def test_service_wrong_arg_type(pyscript, caplog):
+    """A non-string service name is an error at the argument, not converted to a string."""
     await pyscript.start("""
-@service(1)
+@service(1.5)
 def func5():
     pass
 """)
 
-    await pyscript.wait_exception(
-        TypeError,
-        match="@service: argument 1 should be a string with one period",
-    )
+    await pyscript.wait_exception(TypeError, match="@service: expected str")
+    assert (
+        """\
+    @service(1.5)
+             ^^^
+TypeError: @service: expected str
+"""
+    ) in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_service_name_without_domain(pyscript):
+    """A service name needs a domain."""
+    await pyscript.start("""
+@service("func5")
+def func5():
+    pass
+""")
+
+    await pyscript.wait_exception(TypeError, match="@service: argument 1 should be a string with one period")
 
 
 @pytest.mark.asyncio

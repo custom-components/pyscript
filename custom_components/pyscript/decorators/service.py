@@ -73,11 +73,7 @@ def service_validator(args: list[str]) -> list[str]:
     """Validate and normalize service name."""
     if len(args) == 0:
         return []
-    s = str(args[0]).strip()
-
-    if not isinstance(s, str):
-        raise vol.Invalid("must be string")
-    s = s.strip()
+    s = args[0].strip()
     if s.count(".") != 1:
         raise vol.Invalid("argument 1 should be a string with one period")
     domain, name = s.split(".", 1)
@@ -93,7 +89,7 @@ class ServiceDecorator(RequestResponseDecorator):
     """
 
     name = "service"
-    args_schema = vol.Schema(vol.All(vol.Length(max=1), service_validator))
+    args_schema = vol.Schema(vol.All(vol.Length(max=1), [str], service_validator))
     kwargs_schema = vol.Schema(
         {
             vol.Optional("supports_response", default=SupportsResponse.NONE): vol.Coerce(SupportsResponse),
