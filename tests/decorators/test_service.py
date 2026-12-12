@@ -179,7 +179,7 @@ def invalid_description():
     pass
 """)
 
-    await pyscript.wait_exception(TypeError, match="keyword 'description'")
+    await pyscript.wait_exception(TypeError, match="@service: expected str or dict or None")
 
 
 @pytest.mark.asyncio
@@ -256,32 +256,97 @@ def call_service(domain=None, name=None, **kwargs):
 
 
 @pytest.mark.asyncio
-async def test_service_reload_error(pyscript):
-    """Test using a reserved name generates an error."""
+async def test_service_reload_error(hass, pyscript, caplog):
+    """A builtin service name is refused, pointing at the decorator; the same name in another domain isn't."""
     await pyscript.start("""
 @service
 def reload():
     pass
+
+@service("pyscript.jupyter_kernel_start")
+def func():
+    pass
+
+@service("Pyscript.Generate_Stubs")
+def func2():
+    pass
+
+@service("other.reload")
+def func3():
+    pass
 """)
 
-    await pyscript.wait_exception(
-        SyntaxError, match="function 'reload' defined in file.hello: @service conflicts with builtin service"
+    for _ in range(3):
+        await pyscript.wait_exception(ValueError, match="@service: conflicts with builtin service pyscript.")
+    assert "@service: conflicts with builtin service pyscript.generate_stubs" in caplog.text
+    assert hass.services.has_service("other", "reload")
+    assert (
+        """\
+    @service
+     ^^^^^^^
+ValueError: @service: conflicts with builtin service pyscript.reload
+"""
+    ) in caplog.text
+    assert (
+        """\
+    @service("pyscript.jupyter_kernel_start")
+     ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: @service: conflicts with builtin service pyscript.jupyter_kernel_start
+"""
+    ) in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_service_yaml_doc_string_error(pyscript, caplog):
+    """Bad yaml in a docstring points at the decorator."""
+    await pyscript.start('''
+@service
+def func():
+    """yaml
+fields: [
+"""
+    pass
+''')
+
+    await pyscript.wait_exception(ValueError, match="@service: invalid yaml in docstring: ")
+    assert (
+        """\
+    @service
+     ^^^^^^^
+ValueError: @service: invalid yaml in docstring: """
+        in caplog.text
     )
 
 
 @pytest.mark.asyncio
-async def test_service_wrong_arg_type(pyscript):
-    """Test a non-string service name generates an error."""
+async def test_service_wrong_arg_type(pyscript, caplog):
+    """A non-string service name is an error at the argument, not converted to a string."""
     await pyscript.start("""
-@service(1)
+@service(1.5)
 def func5():
     pass
 """)
 
-    await pyscript.wait_exception(
-        TypeError,
-        match="function 'func5' defined in file.hello: decorator @service argument 1 should be a string",
-    )
+    await pyscript.wait_exception(TypeError, match="@service: expected str")
+    assert (
+        """\
+    @service(1.5)
+             ^^^
+TypeError: @service: expected str
+"""
+    ) in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_service_name_without_domain(pyscript):
+    """A service name needs a domain."""
+    await pyscript.start("""
+@service("func5")
+def func5():
+    pass
+""")
+
+    await pyscript.wait_exception(TypeError, match="@service: argument 1 should be a string with one period")
 
 
 @pytest.mark.asyncio

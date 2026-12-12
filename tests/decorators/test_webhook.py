@@ -105,7 +105,7 @@ async def test_webhooks_method(pyscript):
 def func8():
     pass
 """)
-    await pyscript.wait_exception(TypeError, match="func8' defined in file.hello")
+    await pyscript.wait_exception(TypeError, match="@webhook_trigger: value must be one of")
 
 
 @pytest.mark.asyncio
@@ -120,11 +120,13 @@ def func_local_a():
 def func_local_b():
     pass
 """)
-    await pyscript.wait_exception(ValueError, match="'conflict_local' conflicts with existing")
+    await pyscript.wait_exception(
+        ValueError, match="@webhook_trigger: 'conflict_local' conflicts with existing"
+    )
 
 
 @pytest.mark.asyncio
-async def test_webhook_methods_conflict(pyscript):
+async def test_webhook_methods_conflict(pyscript, caplog):
     """Test @webhook_trigger with same webhook_id but conflicting methods raises."""
     await pyscript.start("""
 @webhook_trigger("conflict_methods", methods=["GET"])
@@ -135,7 +137,22 @@ def func_methods_a():
 def func_methods_b():
     pass
 """)
-    await pyscript.wait_exception(ValueError, match="'conflict_methods' conflicts with existing")
+    await pyscript.wait_exception(
+        ValueError, match="@webhook_trigger: 'conflict_methods' conflicts with existing"
+    )
+    # raised when the trigger starts, it points at the decorator too; the one that starts second conflicts
+    assert (
+        """\
+    @webhook_trigger("conflict_methods", methods=["POST"])
+     ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: @webhook_trigger: 'conflict_methods' conflicts with existing 'file.hello.func_methods_a'"""
+        in caplog.text
+        or """\
+    @webhook_trigger("conflict_methods", methods=["GET"])
+     ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: @webhook_trigger: 'conflict_methods' conflicts with existing 'file.hello.func_methods_b'"""
+        in caplog.text
+    )
 
 
 @pytest.mark.asyncio
@@ -150,7 +167,9 @@ def func_unset_a():
 def func_unset_b():
     pass
 """)
-    await pyscript.wait_exception(ValueError, match="'conflict_unset' conflicts with existing")
+    await pyscript.wait_exception(
+        ValueError, match="@webhook_trigger: 'conflict_unset' conflicts with existing"
+    )
 
 
 # --- @webhook_handler ---
