@@ -401,7 +401,6 @@ decorators for defining whether any trigger actually causes the function to run 
 based on state-based expressions or one or more time-windows. The decorators should appear
 immediately before the function they refer to. A single function can have any or all of the
 decorator types specified.  Multiple trigger decorators of the same type can be added to a single
-function, but only one ``@state_active``, ``@time_active`` or ``@task_unique`` can be used per
 function.
 
 A Python function with decorators is still a normal Python function that can be called by any other
@@ -1165,9 +1164,9 @@ NOTE: The `Conversation Integration <https://www.home-assistant.io/integrations/
 When any trigger occurs (whether time, state or event), the ``@state_active`` expression is
 evaluated. If it is false (e.g., ``False``, ``0``, ``None`` or ``""``), the trigger is ignored and
 the trigger function is not called. An undefined state variable (for example, a misspelled entity
-name) evaluates to ``None``, which is false on its own. Only a single ``@state_active`` decorator
-can be used per function - you can combine multiple conditions into ``str_expr`` using ``any``,
-``all``, or logical operators like ``or`` or ``and``.
+name) evaluates to ``None``, which is false on its own. Multiple ``@state_active`` decorators can
+be used per function; a trigger must satisfy all of them. Within a single ``str_expr``, you can
+combine conditions using ``any``, ``all``, or logical operators like ``or`` or ``and``.
 
 This decorator is roughly equivalent to starting the trigger function with an
 ``if`` statement with the ``str_expr`` (the minor difference is that this decorator uses the
