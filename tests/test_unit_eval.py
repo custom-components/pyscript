@@ -43,12 +43,64 @@ evalTests = [
     ["x = 1; -x", -1],
     ["z = 5; +z", 5],
     ["~0xff", -256],
+    ["type(+True).__name__", "int"],
+    ["from collections import Counter; +Counter({'a': 0, 'b': -1, 'c': 2})", {"c": 2}],
+    [
+        """
+class Vec:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+    def __matmul__(self, other):
+        return self.x * other.x + self.y * other.y
+Vec(1, 2) @ Vec(3, 4)
+""",
+        11,
+    ],
     ["x = 1; x < 2", 1],
     ["x = 1; x <= 1", 1],
     ["x = 1; 0 < x < 2", 1],
     ["x = 1; 2 > x > 0", 1],
     ["x = 1; 2 > x >= 1", 1],
     ["x = 1; 0 < x < 2 < -x", 0],
+    [
+        """
+calls = []
+def mid():
+    calls.append(1)
+    return 2
+[1 < mid() < 3, len(calls)]
+""",
+        [True, 1],
+    ],
+    ["it = iter([0, 1]); 0 <= next(it) <= 0", True],
+    [
+        """
+calls = []
+def slow(x):
+    calls.append(x)
+    task.sleep(0.001)
+    return x
+[slow(1) < slow(2) < slow(3), slow(2) < slow(1) < slow(3), calls]
+""",
+        [True, False, [1, 2, 3, 2, 1]],
+    ],
+    [
+        """
+import asyncio
+calls = []
+async def aslow(x):
+    calls.append(x)
+    await asyncio.sleep(1e-5)
+    return x
+[await aslow(1) < await aslow(2) < await aslow(3), calls]
+""",
+        [True, [1, 2, 3]],
+    ],
+    ["[1 < 3 < 2, 3 > 1 > 2, 1 < 2 < 3]", [False, False, True]],
+    ["[2 > 2, 3 > 2, 2 >= 2]", [False, True, True]],
+    ["x = []; y = []; [x is y, x is x, x is not y, x is not x, x == y]", [False, True, True, False, True]],
+    ["[3 not in [1, 2], 1 not in [1, 2]]", [True, False]],
     ["x = [1,2,3]; del x[1:2]; x", [1, 3]],
     ["x = [1,2,3]; del x[1::]; x", [1]],
     ["1 and 2", 2],
@@ -2352,6 +2404,8 @@ evalTestsExceptions = [
     [None, ED(TypeError, "compile() arg 1 must be a string, bytes or AST object")],
     ["1+", ED(SyntaxError, "invalid syntax (test, line 1)", col_offset=2, end_col_offset=3)],
     ["1+'x'", ED(TypeError, "unsupported operand type(s) for +: 'int' and 'str'", end_col_offset=5)],
+    ["+'a'", ED(TypeError, "bad operand type for unary +: 'str'", end_col_offset=4)],
+    ["1 @ 2", ED(TypeError, "unsupported operand type(s) for @: 'int' and 'int'", end_col_offset=5)],
     ["xx", ED(NameError, "name 'xx' is not defined", end_col_offset=2)],
     [
         "(x, y) = (1, 2, 4)",
