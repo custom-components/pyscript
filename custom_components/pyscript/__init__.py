@@ -15,7 +15,6 @@ import traceback
 from types import ModuleType
 from typing import Any
 
-import voluptuous as vol
 from watchdog.events import DirModifiedEvent, FileSystemEvent, FileSystemEventHandler
 import watchdog.observers
 from watchdog.observers.api import BaseObserver
@@ -62,6 +61,11 @@ from .requirements import install_requirements
 from .state import State, StateVal
 from .stubs.generator import StubsGenerator
 from .task_functions import TaskFunctions
+
+try:
+    import probatio as vol
+except ImportError:  # HA < 2026.9
+    import voluptuous as vol  # type: ignore[no-redef]
 
 _LOGGER = logging.getLogger(LOGGER_PATH)
 
@@ -366,13 +370,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
         start_global_contexts(global_ctx_only=global_ctx_only)
 
-    async_register_admin_service(
-        hass,
-        DOMAIN,
-        SERVICE_RELOAD,
-        reload_scripts_handler,
-        ADMIN_SERVICE_SCHEMA,  # type: ignore[arg-type]  # HA >= 2026.11 aliases voluptuous to probatio
-    )
+    async_register_admin_service(hass, DOMAIN, SERVICE_RELOAD, reload_scripts_handler, ADMIN_SERVICE_SCHEMA)
 
     async def generate_stubs_service(call: ServiceCall) -> dict[str, Any]:
         """Generate pyscript IDE stub files."""
@@ -416,7 +414,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         DOMAIN,
         SERVICE_GENERATE_STUBS,
         generate_stubs_service,
-        ADMIN_SERVICE_SCHEMA,  # type: ignore[arg-type]  # HA >= 2026.11 aliases voluptuous to probatio
+        ADMIN_SERVICE_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
 
@@ -456,7 +454,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         DOMAIN,
         SERVICE_JUPYTER_KERNEL_START,
         jupyter_kernel_start,
-        JUPYTER_KERNEL_START_SCHEMA,  # type: ignore[arg-type]  # HA >= 2026.11 aliases voluptuous to probatio
+        JUPYTER_KERNEL_START_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
 

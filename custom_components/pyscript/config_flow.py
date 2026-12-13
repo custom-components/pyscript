@@ -3,8 +3,6 @@
 import json
 from typing import Any
 
-import voluptuous as vol
-
 from homeassistant import config_entries
 from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry, ConfigFlowResult
 from homeassistant.core import callback
@@ -15,6 +13,11 @@ from .const import (
     CONF_INSTALLED_PACKAGES,
     DOMAIN,
 )
+
+try:
+    import probatio as vol
+except ImportError:  # HA < 2026.9
+    import voluptuous as vol  # type: ignore[no-redef]
 
 CONF_BOOL_ALL = (CONF_ALLOW_ALL_IMPORTS, CONF_HASS_IS_GLOBAL)
 
@@ -44,7 +47,7 @@ class PyscriptOptionsConfigFlow(config_entries.OptionsFlow):
         if user_input is None:
             return self.async_show_form(
                 step_id="init",
-                data_schema=vol.Schema(  # type: ignore[arg-type]  # HA >= 2026.11 aliases voluptuous to probatio
+                data_schema=vol.Schema(
                     {
                         vol.Optional(name, default=self.config_entry.data.get(name, False)): bool
                         for name in CONF_BOOL_ALL
@@ -71,10 +74,7 @@ class PyscriptOptionsConfigFlow(config_entries.OptionsFlow):
         """Tell user no UI configuration is allowed."""
         if self._show_form:
             self._show_form = False
-            return self.async_show_form(
-                step_id="no_ui_configuration_allowed",
-                data_schema=vol.Schema({}),  # type: ignore[arg-type]
-            )
+            return self.async_show_form(step_id="no_ui_configuration_allowed", data_schema=vol.Schema({}))
 
         return self.async_create_entry(title="", data={})
 
@@ -82,7 +82,7 @@ class PyscriptOptionsConfigFlow(config_entries.OptionsFlow):
         """Tell user no update to process."""
         if self._show_form:
             self._show_form = False
-            return self.async_show_form(step_id="no_update", data_schema=vol.Schema({}))  # type: ignore[arg-type]
+            return self.async_show_form(step_id="no_update", data_schema=vol.Schema({}))
 
         return self.async_create_entry(title="", data={})
 
@@ -108,7 +108,7 @@ class PyscriptConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(DOMAIN)
             return self.async_create_entry(title=DOMAIN, data=user_input)
 
-        return self.async_show_form(step_id="user", data_schema=PYSCRIPT_SCHEMA)  # type: ignore[arg-type]
+        return self.async_show_form(step_id="user", data_schema=PYSCRIPT_SCHEMA)
 
     async def async_step_import(self, import_config: dict[str, Any]) -> ConfigFlowResult:
         """Import a config entry from configuration.yaml."""
