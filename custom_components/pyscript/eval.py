@@ -37,7 +37,9 @@ type SymTable = dict[str, Any]
 _LOGGER = logging.getLogger(LOGGER_PATH + ".eval")
 
 #
-# Built-ins that pyscript code can't use, most because they would block the event loop
+# Built-ins that pyscript code can't use: breakpoint, input and open would block the event
+# loop, and print is replaced by a pyscript function that logs at debug level (see
+# Function.init()). compile and memoryview are excluded too.
 #
 BUILTIN_EXCLUDE = {
     "breakpoint",

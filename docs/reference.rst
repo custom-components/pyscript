@@ -803,8 +803,10 @@ things happen in this order:
 2. pyscript is one of them. When it's set up, it loads your files and runs their top-level code. Other
    integrations may still be setting up at that point, in no fixed order, so their entities and
    services may not exist yet.
-3. Home Assistant finishes setting up its integrations, with a timeout of several minutes. An entity
-   whose device isn't ready yet has the state ``unavailable``.
+3. Home Assistant finishes setting up its integrations, with a timeout of several minutes. Any
+   registered entity that hasn't been added by then, for example because its integration failed or
+   timed out, gets the state ``unavailable``. An integration can also set ``unavailable`` itself for
+   a device it can't reach.
 4. Home Assistant fires ``EVENT_HOMEASSISTANT_STARTED``.
 5. pyscript starts your triggers, and your ``@time_trigger`` and ``@time_trigger("startup")`` functions
    run.
