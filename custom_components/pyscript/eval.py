@@ -2052,14 +2052,13 @@ class AstEval:
             if idx == last or not val:
                 return val
             left = right
-        return True
 
     async def ast_boolop(self, arg):
         """Evaluate boolean operators and and or; the last operand is returned without testing it."""
         is_and = isinstance(arg.op, ast.And)
         for arg1 in arg.values[:-1]:
             val = await self.aeval(arg1)
-            if not val if is_and else val:
+            if (not val) if is_and else val:
                 return val
         return await self.aeval(arg.values[-1])
 
