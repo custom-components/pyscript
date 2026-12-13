@@ -51,8 +51,8 @@ class ExpressionDecorator(Decorator, ABC):
 
     _ast_expression: AstEval | None = None
 
-    def create_expression(self, expression: str) -> AstEval:
-        """Create and return the AstEval expression."""
+    def create_expression(self, expression: str) -> None:
+        """Create AstEval expression."""
         _LOGGER.debug("Create expression: %s, %s", expression, self)
         dec_name = self.name
         if isinstance(self.dm, FunctionDecoratorManager):
@@ -64,11 +64,16 @@ class ExpressionDecorator(Decorator, ABC):
         self._ast_expression.owner_global_ctx = self.dm.ast_ctx.owner_global_ctx
         Function.install_ast_funcs(self._ast_expression)
         self._ast_expression.parse(strip_trigger_expr(expression), mode="eval")
-        return self._ast_expression
 
     def has_expression(self) -> bool:
         """Return True if expression was created."""
         return self._ast_expression is not None
+
+    async def get_expression_names(self) -> set[str]:
+        """Return the names used in the expression."""
+        if self._ast_expression is None:
+            raise AttributeError(f"{self} has no expression defined")
+        return await self._ast_expression.get_names()
 
     async def check_expression_vars(self, state_vars: dict[str, Any]) -> bool:
         """Evaluate expression and dispatch an exception event via manager on failure."""
