@@ -145,6 +145,16 @@ res
         "[0 and 1 and 2, 1 and 0 and 2, 1 and 2 and 0, 0 or 1 or 2, 0 or '' or [], 0 or 3 or 4]",
         [0, 0, 0, 1, [], 3],
     ],
+    [
+        """
+calls = []
+def f(x):
+    calls.append(x)
+    return x
+[f(0) and f(1), f(2) or f(3), f(4) and f(0) and f(5), f(0) or f(6) or f(7), calls]
+""",
+        [0, 2, 0, 6, [0, 2, 4, 0, 0, 6]],
+    ],
     ["x = [1,2,3]; del x[1:2]; x", [1, 3]],
     ["x = [1,2,3]; del x[1::]; x", [1]],
     ["1 and 2", 2],
