@@ -101,6 +101,60 @@ async def aslow(x):
     ["[2 > 2, 3 > 2, 2 >= 2]", [False, True, True]],
     ["x = []; y = []; [x is y, x is x, x is not y, x is not x, x == y]", [False, True, True, False, True]],
     ["[3 not in [1, 2], 1 not in [1, 2]]", [True, False]],
+    [
+        """
+class Col:
+    def __init__(self, name):
+        self.name = name
+    def __eq__(self, other):
+        return f"{self.name} = {other!r}"
+    def __ne__(self, other):
+        return ""
+    def __lt__(self, other):
+        return [self.name, "<", other]
+    def __gt__(self, other):
+        return 0
+c = Col("state")
+[c == "on", c != "on", c < 5, c > 5, 1 < 2 < 3, c == "on" == "off", c > 5 == 0]
+""",
+        ["state = 'on'", "", ["state", "<", 5], 0, True, False, 0],
+    ],
+    [
+        """
+class Ambiguous:
+    def __init__(self):
+        self.tested = 0
+    def __bool__(self):
+        self.tested += 1
+        if self.tested > 1:
+            raise ValueError("truth value is ambiguous")
+        return True
+    def __eq__(self, other):
+        return self
+a = Ambiguous()
+b = Ambiguous()
+res = [(a == 1) is a, (1 == 1 == b) is b, (None or a) is a, (1 and a) is a, a.tested, b.tested]
+if 1 and b:
+    res.append(b.tested)
+res
+""",
+        [True, True, True, True, 0, 0, 1],
+    ],
+    ["False or NotImplemented", NotImplemented],
+    [
+        "[0 and 1 and 2, 1 and 0 and 2, 1 and 2 and 0, 0 or 1 or 2, 0 or '' or [], 0 or 3 or 4]",
+        [0, 0, 0, 1, [], 3],
+    ],
+    [
+        """
+calls = []
+def f(x):
+    calls.append(x)
+    return x
+[f(0) and f(1), f(2) or f(3), f(4) and f(0) and f(5), f(0) or f(6) or f(7), calls]
+""",
+        [0, 2, 0, 6, [0, 2, 4, 0, 0, 6]],
+    ],
     ["x = [1,2,3]; del x[1:2]; x", [1, 3]],
     ["x = [1,2,3]; del x[1::]; x", [1]],
     ["1 and 2", 2],

@@ -2046,30 +2046,24 @@ class AstEval:
         return -(await self.aeval(arg0))
 
     async def ast_compare(self, arg):
-        """Evaluate a comparison, each operand once as in Python; the result is True or False."""
+        """Evaluate a comparison, each operand once as in Python; the result is the last comparison made."""
         left = await self.aeval(arg.left)
-        for cmp_op, comparator in zip(arg.ops, arg.comparators):
+        last = len(arg.ops) - 1
+        for idx, (cmp_op, comparator) in enumerate(zip(arg.ops, arg.comparators)):
             right = await self.aeval(comparator)
-            if not COMPARE_OPS[type(cmp_op)](left, right):
-                return False
+            val = COMPARE_OPS[type(cmp_op)](left, right)
+            if idx == last or not val:
+                return val
             left = right
-        return True
 
     async def ast_boolop(self, arg):
-        """Evaluate boolean operators and and or."""
-        if isinstance(arg.op, ast.And):
-            val = True
-            for arg1 in arg.values:
-                val = await self.aeval(arg1)
-                if not val:
-                    return val
-            return val
-        val = False
-        for arg1 in arg.values:
+        """Evaluate boolean operators and and or; the last operand is returned without testing it."""
+        is_and = isinstance(arg.op, ast.And)
+        for arg1 in arg.values[:-1]:
             val = await self.aeval(arg1)
-            if val:
+            if (not val) if is_and else val:
                 return val
-        return val
+        return await self.aeval(arg.values[-1])
 
     async def eval_elt_list(self, elts):
         """Evaluate and star list elements."""
