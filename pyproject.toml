@@ -70,7 +70,6 @@ ignore = [
 ]
 #temporary
 "__init__.py" = ["B007"]
-"config_flow.py" = ["B007", "UP006", "UP035", "RUF013"]
 "jupyter_kernel.py" = ["RUF006", "S104"]
 
 [dependency-groups]

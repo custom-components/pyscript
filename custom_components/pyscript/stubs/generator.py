@@ -50,7 +50,7 @@ class _ServiceField:
 
     name: str
     required: bool
-    annotation: ast.expr
+    annotation: ast.expr | None
     default: ast.expr | None
     description: str | None
 
@@ -63,7 +63,8 @@ class StubsGenerator:
         self._hass = hass
         self.ignored_identifiers: list[str] = []
         self._classes: dict[str, ast.ClassDef] = {}
-        self._domain_attributes: dict[str, dict[str, set[str]]] = {}
+        # None stands for an attribute seen with the value None
+        self._domain_attributes: dict[str, dict[str, set[str | None]]] = {}
 
     async def build(self) -> str:
         """Return the generated stub body."""
@@ -104,7 +105,7 @@ class StubsGenerator:
             attributes = self._domain_attributes.get(domain_id)
             if attributes is not None:
                 for attr, attr_types in sorted(attributes.items(), reverse=True):
-                    ann = None
+                    ann: ast.expr | None = None
                     for attr_type in attr_types:
                         if attr_type is None:
                             continue
@@ -131,9 +132,9 @@ class StubsGenerator:
 
             module_body.append(domain)
 
-        module = ast.Module(body=module_body, type_ignores=[])
-        ast.fix_missing_locations(module)
-        return ast.unparse(module)
+        module_ast = ast.Module(body=module_body, type_ignores=[])
+        ast.fix_missing_locations(module_ast)
+        return ast.unparse(module_ast)
 
     def _get_or_create_class(self, domain_id: str, base_class: str | None = None) -> ast.ClassDef:
         cls = self._classes.get(domain_id)
@@ -247,7 +248,7 @@ class StubsGenerator:
 
         args: list[ast.arg] = []
         kwonlyargs: list[ast.arg] = []
-        kw_defaults: list[ast.expr] = []
+        kw_defaults: list[ast.expr | None] = []
         decorator_list: list[ast.expr] = []
         defaults: list[ast.expr] = []
 
@@ -275,8 +276,8 @@ class StubsGenerator:
         if def_type == "entity" and len(field_nodes) == 1:  # simple calling with 1 arg service
             args.append(ast.arg(arg=field_nodes[0].name, annotation=field_nodes[0].annotation))
             # Preserve the default for the single positional argument.
-            if field_nodes[0].default is not None:
-                defaults.append(field_nodes[0].default)
+            if (default := field_nodes[0].default) is not None:
+                defaults.append(default)
         else:
             for field in field_nodes:
                 kwonlyargs.append(ast.arg(arg=field.name, annotation=field.annotation))
@@ -430,10 +431,10 @@ class StubsGenerator:
                         return self._name("float")
             return self._name("int")
         if selector_id == "select":
-            options = []
+            options: list[Any] = []
             if isinstance(selector_value, dict):
                 options = selector_value.get("options") or []
-            literals = [ast.Constant(value="")]
+            literals: list[ast.expr] = [ast.Constant(value="")]
             for option in options:
                 value = option.get("value") if isinstance(option, dict) else option
                 literals.append(ast.Constant(value=value))
@@ -462,7 +463,7 @@ class StubsGenerator:
             _LOGGER.debug("Invalid python identifier %s (%s)", value, fqn)
         return valid
 
-    def _name(self, identifier: str, ctx: ast.expr_context | None = None) -> ast.expr:
+    def _name(self, identifier: str, ctx: ast.expr_context | None = None) -> ast.Name:
         if ctx is None:
             ctx = ast.Load()
         return ast.Name(id=identifier, ctx=ctx)

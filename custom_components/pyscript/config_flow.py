@@ -1,12 +1,10 @@
 """Config flow for pyscript."""
 
 import json
-from typing import Any, Dict
-
-import voluptuous as vol
+from typing import Any
 
 from homeassistant import config_entries
-from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
+from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry, ConfigFlowResult
 from homeassistant.core import callback
 
 from .const import (
@@ -15,6 +13,11 @@ from .const import (
     CONF_INSTALLED_PACKAGES,
     DOMAIN,
 )
+
+try:
+    import probatio as vol
+except ImportError:  # HA < 2026.9
+    import voluptuous as vol  # type: ignore[no-redef]
 
 CONF_BOOL_ALL = (CONF_ALLOW_ALL_IMPORTS, CONF_HASS_IS_GLOBAL)
 
@@ -35,7 +38,7 @@ class PyscriptOptionsConfigFlow(config_entries.OptionsFlow):
         self._conf_app_id: str | None = None
         self._show_form = False
 
-    async def async_step_init(self, user_input: Dict[str, Any] = None) -> Dict[str, Any]:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Manage the pyscript options."""
         if self.config_entry.source == SOURCE_IMPORT:
             self._show_form = True
@@ -66,8 +69,8 @@ class PyscriptOptionsConfigFlow(config_entries.OptionsFlow):
         return await self.async_step_no_update()
 
     async def async_step_no_ui_configuration_allowed(
-        self, user_input: Dict[str, Any] = None
-    ) -> Dict[str, Any]:
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Tell user no UI configuration is allowed."""
         if self._show_form:
             self._show_form = False
@@ -75,7 +78,7 @@ class PyscriptOptionsConfigFlow(config_entries.OptionsFlow):
 
         return self.async_create_entry(title="", data={})
 
-    async def async_step_no_update(self, user_input: Dict[str, Any] = None) -> Dict[str, Any]:
+    async def async_step_no_update(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Tell user no update to process."""
         if self._show_form:
             self._show_form = False
@@ -96,7 +99,7 @@ class PyscriptConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Get the options flow for this handler."""
         return PyscriptOptionsConfigFlow()
 
-    async def async_step_user(self, user_input: Dict[str, Any] = None) -> Dict[str, Any]:
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Handle a flow initialized by the user."""
         if user_input is not None:
             if len(self.hass.config_entries.async_entries(DOMAIN)) > 0:
@@ -107,7 +110,7 @@ class PyscriptConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(step_id="user", data_schema=PYSCRIPT_SCHEMA)
 
-    async def async_step_import(self, import_config: Dict[str, Any] = None) -> Dict[str, Any]:
+    async def async_step_import(self, import_config: dict[str, Any]) -> ConfigFlowResult:
         """Import a config entry from configuration.yaml."""
         # Convert OrderedDict to dict
         import_config = json.loads(json.dumps(import_config))

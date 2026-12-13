@@ -94,7 +94,7 @@ class StateActiveDecorator(TriggerHandlerDecorator, ExpressionDecorator):
         """Validate the decorator arguments."""
         await super().validate()
         self.create_expression(self.args[0])
-        self.var_names = await self._ast_expression.get_names()
+        self.var_names = await self.get_expression_names()
 
     async def handle_dispatch(self, data: DispatchData) -> bool:
         """Handle dispatch events."""
@@ -130,7 +130,7 @@ class StateTriggerDecorator(WaitUntilDecorator, ExpressionDecorator, AutoKwargsD
 
     notify_q: asyncio.Queue
     in_wait_until_function: bool
-    cycle_task: asyncio.Task = None
+    cycle_task: asyncio.Task | None = None
 
     state_trig_ident: set[str]
     state_trig_ident_any: set[str]
@@ -178,10 +178,10 @@ class StateTriggerDecorator(WaitUntilDecorator, ExpressionDecorator, AutoKwargsD
             self.state_trig_ident = set(self.kwargs.get("watch", []))
             if self.has_expression():
                 # watch replaces the expression's names, so keep them to give them values as without watch
-                self.state_trig_expr_ident = await self._ast_expression.get_names()
+                self.state_trig_expr_ident = await self.get_expression_names()
         else:
             if self.has_expression():
-                self.state_trig_ident = await self._ast_expression.get_names()
+                self.state_trig_ident = await self.get_expression_names()
             self.state_trig_ident.update(self.state_trig_ident_any)
 
         _LOGGER.debug("trigger %s: watching vars %s", self.name, self.state_trig_ident)
@@ -260,7 +260,7 @@ class StateTriggerDecorator(WaitUntilDecorator, ExpressionDecorator, AutoKwargsD
                     self.false_entered_at = now
 
     async def _check_state_hold(self) -> None:
-        if self.true_entered_at is None:
+        if self.true_entered_at is None or self.state_hold is None:
             raise RuntimeError(f"state_hold not started for {self}")
 
         now = asyncio.get_running_loop().time()

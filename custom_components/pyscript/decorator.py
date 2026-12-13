@@ -82,19 +82,22 @@ class DecoratorRegistry:
     @classmethod
     async def get_decorator_by_expr(cls, ast_ctx: AstEval, dec_expr: ast.expr) -> Decorator | None:
         """Return decorator instance from an AST decorator expression."""
-        dec_name = None
-        has_args = False
+        dec_name = ""
+        call = None
 
         if isinstance(dec_expr, ast.Name):  # decorator without ()
             dec_name = dec_expr.id
         elif isinstance(dec_expr, ast.Call) and isinstance(dec_expr.func, ast.Name):
             dec_name = dec_expr.func.id
-            has_args = True
+            call = dec_expr
 
         if know_decorator := cls._decorators.get(dec_name):
-            if has_args:
-                args = await ast_ctx.eval_elt_list(dec_expr.args)
-                kwargs = {keyw.arg: await ast_ctx.aeval(keyw.value) for keyw in dec_expr.keywords}
+            if call is not None:
+                args = await ast_ctx.eval_elt_list(call.args)
+                # a **kwargs argument has no name (None), which the decorator's validation reports
+                kwargs: dict[Any, Any] = {
+                    keyw.arg: await ast_ctx.aeval(keyw.value) for keyw in call.keywords
+                }
             else:
                 args = []
                 kwargs = {}
@@ -195,7 +198,7 @@ class WaitUntilDecoratorManager(DecoratorManager):
         self._future: asyncio.Future[DispatchData] = self.hass.loop.create_future()
         self.timeout_decorator = None
         if timeout := kwargs.get("timeout"):
-            to_dec = DecoratorRegistry._decorators.get("time_trigger")
+            to_dec = DecoratorRegistry._decorators["time_trigger"]
             self.timeout_decorator = to_dec([f"once(now + {timeout}s)"], {})
             self.add(self.timeout_decorator)
 
@@ -296,7 +299,10 @@ class FunctionDecoratorManager(DecoratorManager):
             else:
                 accepted = {a.arg for a in func_args.args + func_args.kwonlyargs}
                 call_kwargs = {k: v for k, v in data.func_args.items() if k in accepted}
-            result = await data.call_ast_ctx.call_func(self.eval_func, None, **call_kwargs)
+            # start_call() sets call_ast_ctx
+            result = await data.call_ast_ctx.call_func(  # type: ignore[union-attr]
+                self.eval_func, None, **call_kwargs
+            )
         except asyncio.CancelledError:
             # the call was killed while running; let result handlers answer their callers
             self.logger.debug("Call cancelled for %s", self.name)

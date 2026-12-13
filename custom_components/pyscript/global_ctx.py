@@ -38,15 +38,15 @@ class GlobalContext:
         self.dms: set[FunctionDecoratorManager] = set()
         self.dms_delay_start: set[FunctionDecoratorManager] = set()
         self.logger: logging.Logger = logging.getLogger(LOGGER_PATH + "." + name)
-        self.manager = manager
+        self.manager: type[GlobalContextMgr] = manager if manager is not None else GlobalContextMgr
         self.auto_start: bool = False
         self.module: ModuleType | None = None
-        self.rel_import_path: str = rel_import_path
+        self.rel_import_path: str | None = rel_import_path
         # the base the old rules used for relative imports, kept as a fallback for now
         self.legacy_rel_import_path: str | None = rel_import_path
-        self.source: str = source
+        self.source: str | None = source
         self.file_path: str | None = None
-        self.mtime: float = mtime
+        self.mtime: float | None = mtime
         self.app_config = app_config
         self.imports: set[str] = set()
         config_entry: ConfigEntry = Function.hass.data.get(DOMAIN, {}).get(CONFIG_ENTRY, {})
@@ -108,19 +108,19 @@ class GlobalContext:
         """Return the global symbol table."""
         return self.global_sym_table
 
-    def get_source(self) -> str:
+    def get_source(self) -> str | None:
         """Return the source code."""
         return self.source
 
-    def get_app_config(self) -> dict[str, Any]:
+    def get_app_config(self) -> dict[str, Any] | None:
         """Return the app config."""
         return self.app_config
 
-    def get_mtime(self) -> float:
+    def get_mtime(self) -> float | None:
         """Return the mtime."""
         return self.mtime
 
-    def get_file_path(self) -> str:
+    def get_file_path(self) -> str | None:
         """Return the file path."""
         return self.file_path
 
@@ -130,7 +130,8 @@ class GlobalContext:
 
     def relative_import_name(self, target: str) -> str:
         """Return the relative import name of a pyscript folder path, from this file's folder."""
-        base = self.rel_import_path.removesuffix("/__init__").split("/")
+        # only called for relative imports, which need rel_import_path
+        base = (self.rel_import_path or "").removesuffix("/__init__").split("/")
         parts = target.split("/")
         common = len(os.path.commonprefix([base, parts]))
         if common == len(parts):
@@ -143,15 +144,18 @@ class GlobalContext:
 
         pyscript_dir = Function.hass.config.path(FOLDER)
         module_path = module_name.replace(".", "/")
-        file_paths = []
-        legacy_file_paths = []
+        # each candidate is (context name, path, its rel_import_path)
+        file_paths: list[tuple[str, str, str | None]] = []
+        legacy_file_paths: list[tuple[str, str, str | None]] = []
         import_name = "." * import_level + module_name
 
-        def find_first_file(file_paths: list[list[str]]) -> list[str] | None:
+        def find_first_file(
+            file_paths: list[tuple[str, str, str | None]],
+        ) -> tuple[str, str, str | None] | None:
             for ctx_name, path, rel_path in file_paths:
                 abs_path = os.path.join(pyscript_dir, path)
                 if os_path_isfile(abs_path):
-                    return [ctx_name, abs_path, rel_path]
+                    return ctx_name, abs_path, rel_path
             return None
 
         #
@@ -169,13 +173,13 @@ class GlobalContext:
                         raise ImportError("attempted relative import above parent package")
                 return path
 
-            def candidates(path: str) -> list[list[str]]:
+            def candidates(path: str) -> list[tuple[str, str, str | None]]:
                 # the context name follows the file's location, so each file has one context,
                 # and a module's relative imports start from its own folder
                 ctx_name = f"{path}/{module_path}".replace("/", ".")
                 return [
-                    [ctx_name, f"{path}/{module_path}/__init__.py", f"{path}/{module_path}"],
-                    [ctx_name, f"{path}/{module_path}.py", os.path.dirname(f"{path}/{module_path}.py")],
+                    (ctx_name, f"{path}/{module_path}/__init__.py", f"{path}/{module_path}"),
+                    (ctx_name, f"{path}/{module_path}.py", os.path.dirname(f"{path}/{module_path}.py")),
                 ]
 
             path = base_path(self.rel_import_path)
@@ -190,14 +194,14 @@ class GlobalContext:
         else:
             if self.rel_import_path is not None and self.rel_import_path.startswith("apps/"):
                 ctx_name = f"apps.{module_name}"
-                file_paths.append([ctx_name, f"apps/{module_path}/__init__.py", f"apps/{module_path}"])
-                file_paths.append([ctx_name, f"apps/{module_path}.py", f"apps/{module_path}"])
+                file_paths.append((ctx_name, f"apps/{module_path}/__init__.py", f"apps/{module_path}"))
+                file_paths.append((ctx_name, f"apps/{module_path}.py", f"apps/{module_path}"))
 
             ctx_name = f"modules.{module_name}"
-            file_paths.append([ctx_name, f"modules/{module_path}/__init__.py", f"modules/{module_path}"])
-            file_paths.append([ctx_name, f"modules/{module_path}.py", None])
+            file_paths.append((ctx_name, f"modules/{module_path}/__init__.py", f"modules/{module_path}"))
+            file_paths.append((ctx_name, f"modules/{module_path}.py", None))
 
-        def find_loaded(file_paths: list[list[str]]) -> ModuleType | None:
+        def find_loaded(file_paths: list[tuple[str, str, str | None]]) -> ModuleType | None:
             for ctx_name, _, _ in file_paths:
                 mod_ctx = self.manager.get(ctx_name)
                 if mod_ctx and mod_ctx.module:
@@ -238,7 +242,7 @@ class GlobalContext:
         if not file_info:
             return None
 
-        [ctx_name, file_path, rel_import_path] = file_info
+        ctx_name, file_path, rel_import_path = file_info
         module_name = ctx_name[ctx_name.find(".") + 1 :]
 
         mod = ModuleType(module_name)

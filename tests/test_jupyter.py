@@ -103,7 +103,7 @@ async def send(
         await zmq_sock.send_multipart(parts)
 
 
-IO_pub_msgs = {}
+IO_pub_msgs: dict[str, list] = {}
 
 PORT_NAMES = ["hb_port", "stdin_port", "shell_port", "iopub_port", "control_port"]
 

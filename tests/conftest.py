@@ -86,7 +86,7 @@ class PyscriptFixture:
         """
         if source is not None:
             self.add_file("hello.py", source)
-        Function.hass = None
+        Function.hass = None  # type: ignore[assignment]  # Function.init() sets it again
 
         if self.monkeypatch is not None:
             original_log_exception = AstEval.log_exception

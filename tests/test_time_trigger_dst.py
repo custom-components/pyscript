@@ -48,7 +48,7 @@ async def run_time_trigger(
 
     decorator = TimeTriggerDecorator([spec], {})
     decorator.timespec = [spec]
-    decorator.dm = SimpleNamespace(
+    decorator.dm = SimpleNamespace(  # type: ignore[assignment]  # a stand-in for the manager
         name="dst_test",
         status=DecoratorManagerStatus.RUNNING,
         # Started a day earlier: a period() that started inside the repeated hour
@@ -63,7 +63,7 @@ async def run_time_trigger(
         if len(fired) >= count:
             decorator.dm.status = DecoratorManagerStatus.STOPPED
 
-    decorator.dispatch = dispatch
+    decorator.dispatch = dispatch  # type: ignore[method-assign]
     await decorator._cycle()  # pylint: disable=protected-access
     return fired
 

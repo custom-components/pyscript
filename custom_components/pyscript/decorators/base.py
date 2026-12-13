@@ -49,7 +49,7 @@ class AutoKwargsDecorator(Decorator, ABC):
 class ExpressionDecorator(Decorator, ABC):
     """Base for AstEval-based decorators."""
 
-    _ast_expression: AstEval = None
+    _ast_expression: AstEval | None = None
 
     def create_expression(self, expression: str) -> None:
         """Create AstEval expression."""
@@ -69,9 +69,15 @@ class ExpressionDecorator(Decorator, ABC):
         """Return True if expression was created."""
         return self._ast_expression is not None
 
+    async def get_expression_names(self) -> set[str]:
+        """Return the names used in the expression."""
+        if self._ast_expression is None:
+            raise AttributeError(f"{self} has no expression defined")
+        return await self._ast_expression.get_names()
+
     async def check_expression_vars(self, state_vars: dict[str, Any]) -> bool:
         """Evaluate expression and dispatch an exception event via manager on failure."""
-        if not self.has_expression():
+        if self._ast_expression is None:
             raise AttributeError(f"{self} has no expression defined")
         try:
             # an error points at the decorator in the script, then at the expression

@@ -378,8 +378,10 @@ class TimeActiveDecorator(TriggerHandlerDecorator, AutoKwargsDecorator):
 
     async def _dispatch_after_hold_off(self) -> None:
         """Dispatch the latest suppressed payload after the current hold-off window."""
+        # only started when hold_off is set
+        hold_off = self.hold_off or 0.0
         while self._pending_data is not None:
-            delay = self.last_trig_time + self.hold_off - time.monotonic()
+            delay = self.last_trig_time + hold_off - time.monotonic()
             if delay > 0.0:
                 # A trigger may pass and clear _pending_data while we sleep;
                 # re-check the loop condition after every await.
@@ -446,7 +448,7 @@ class TimeTriggerDecorator(WaitUntilDecorator):
     run_on_startup: bool = False
     run_on_shutdown: bool = False
     timespec: list[str]
-    _cycle_task: asyncio.Task = None
+    _cycle_task: asyncio.Task | None = None
 
     async def validate(self) -> None:
         """Validate the decorator arguments."""
