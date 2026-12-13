@@ -18,9 +18,9 @@ class Function:
     """Define function handler functions."""
 
     #
-    # Global hass instance, set by init()
+    # Global hass instance, set by init(); None before that, which async_setup_entry() checks
     #
-    hass: ClassVar[HomeAssistant]
+    hass: ClassVar[HomeAssistant] = None  # type: ignore[assignment]
 
     #
     # Mappings of tasks ids <-> task names

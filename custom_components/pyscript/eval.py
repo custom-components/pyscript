@@ -15,7 +15,7 @@ import sys
 import time
 import traceback
 from types import CellType, CodeType, FunctionType, MethodType, TracebackType
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
 import weakref
 
 from .const import (
@@ -187,9 +187,9 @@ BUILTIN_AST_FUNCS_FACTORY = {
 class EvalStopFlow:
     """Denotes a statement or action that stops execution flow, eg: return, break etc."""
 
-    _name: str | None = None
+    _name: ClassVar[str]
 
-    def name(self):
+    def name(self) -> str:
         """Return short name."""
         return self._name
 

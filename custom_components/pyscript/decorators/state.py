@@ -93,7 +93,8 @@ class StateActiveDecorator(TriggerHandlerDecorator, ExpressionDecorator):
     async def validate(self) -> None:
         """Validate the decorator arguments."""
         await super().validate()
-        self.var_names = await self.create_expression(self.args[0]).get_names()
+        self.create_expression(self.args[0])
+        self.var_names = await self.get_expression_names()
 
     async def handle_dispatch(self, data: DispatchData) -> bool:
         """Handle dispatch events."""
@@ -175,12 +176,12 @@ class StateTriggerDecorator(WaitUntilDecorator, ExpressionDecorator, AutoKwargsD
 
         if self.kwargs.get("watch") is not None:
             self.state_trig_ident = set(self.kwargs.get("watch", []))
-            if self._ast_expression is not None:
+            if self.has_expression():
                 # watch replaces the expression's names, so keep them to give them values as without watch
-                self.state_trig_expr_ident = await self._ast_expression.get_names()
+                self.state_trig_expr_ident = await self.get_expression_names()
         else:
-            if self._ast_expression is not None:
-                self.state_trig_ident = await self._ast_expression.get_names()
+            if self.has_expression():
+                self.state_trig_ident = await self.get_expression_names()
             self.state_trig_ident.update(self.state_trig_ident_any)
 
         _LOGGER.debug("trigger %s: watching vars %s", self.name, self.state_trig_ident)
