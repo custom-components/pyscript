@@ -19,6 +19,7 @@ from custom_components.pyscript.decorator import (
     DecoratorRegistry,
     FunctionDecoratorManager,
     WaitUntilDecoratorManager,
+    WaitUntilFunction,
 )
 from custom_components.pyscript.decorator_abc import (
     CallHandlerDecorator,
@@ -609,7 +610,7 @@ async def test_wait_until_rejects_unknown_arguments(hass):
     set_registry_decorators({})
 
     with pytest.raises(ValueError, match="Unknown arguments"):
-        await DecoratorRegistry.wait_until(DummyAstCtx(), unexpected=1)
+        await WaitUntilFunction().call(DummyAstCtx(), None, unexpected=1)
 
 
 @pytest.mark.asyncio
@@ -619,7 +620,7 @@ async def test_wait_until_rejects_unsupported_decorators(hass, name):
     DecoratorRegistry.init(hass)
 
     with pytest.raises(TypeError, match=rf"task.wait_until\(\) doesn't support {name}"):
-        await DecoratorRegistry.wait_until(DummyAstCtx(), **{name: "anything"})
+        await WaitUntilFunction().call(DummyAstCtx(), None, **{name: "anything"})
 
 
 @pytest.mark.asyncio
