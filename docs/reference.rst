@@ -1576,10 +1576,9 @@ attributes, which you can't do if you are directly assigning to the variable:
   Returns a list of all state variable names (i.e., ``entity_id``\ s) of a
   domain. If ``domain`` is not specified, it returns all HASS state variable (``entity_id``) names.
 ``state.persist(entity_id, default_value=None, default_attributes=None)``
-  Indicates that the entity ``entity_id`` should be persisted. Optionally, a default value and
-  default attributes (a ``dict``) can be specified, which are applied to the entity if it doesn't
-  exist or doesn't have any attributes respectively. "Persist" mean its value and attributes
-  are preserved across HASS restarts. This only applies to entities in the ``pyscript``
+  Preserves the value and attributes of ``entity_id`` across HASS restarts.
+  A default value initializes a missing entity. Default attributes (a ``dict``) fill in
+  missing keys. This only applies to entities in the ``pyscript``
   domain (i.e., name starts with ``pyscript.``). See `this section <#persistent-state>`__ for
   more information.
 ``state.set(name, value=None, new_attributes=None, **kwargs)``
@@ -2677,10 +2676,21 @@ that will be certain to run at startup.
      light.turn_on('light.overhead')
      pyscript.last_light_on = "light.overhead"
 
-With this in place, ``state.persist()`` will be called every time this script is parsed, ensuring the
-``pyscript.last_light_on`` state variable state will persist between HASS restarts. If ``state.persist``
-is not called on a particular state variable before HASS stops, then that state variable will not be
-preserved on the next start.
+Pyscript restores saved values and attributes before loading any scripts. Calling
+``state.persist()`` tells Pyscript to keep saving changes to that variable for the rest of
+this HASS run, including across script reloads. A default value only applies if the variable
+doesn't exist. Default attributes fill in missing keys without replacing existing ones.
+
+If a script stops calling ``state.persist()``, Pyscript keeps the last saved value for a
+seven-day grace period starting after startup. It drops the saved copy on a subsequent
+save if the variable is still unclaimed. This gives a repaired script a chance to reclaim
+the value at startup. Deleting the variable explicitly removes its saved copy on the next
+save. Creating it again in the same run resumes saving if it was registered in that run.
+
+Pyscript batches changes for up to one minute and flushes pending changes on normal shutdown.
+A power failure can lose the pending batch. Attributes are stored as JSON, so a datetime,
+for example, comes back as a string. On upgrade, Pyscript imports existing persisted states
+from HASS once. Older Pyscript releases cannot read the new store if you downgrade.
 
 Language Limitations
 ^^^^^^^^^^^^^^^^^^^^

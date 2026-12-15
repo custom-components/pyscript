@@ -31,8 +31,8 @@ from homeassistant.core import Event as HAEvent, HomeAssistant, ServiceCall, Sup
 from homeassistant.exceptions import HomeAssistantError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.event import EventStateChangedData
-from homeassistant.helpers.restore_state import DATA_RESTORE_STATE
 from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType, NoEventData
 from homeassistant.loader import bind_hass
 
@@ -46,6 +46,7 @@ from .const import (
     DOMAIN,
     FOLDER,
     LOGGER_PATH,
+    PERSISTENCE,
     REQUIREMENTS_FILE,
     SERVICE_GENERATE_STUBS,
     SERVICE_JUPYTER_KERNEL_START,
@@ -57,6 +58,7 @@ from .eval import AstEval
 from .function import Function
 from .global_ctx import GlobalContext, GlobalContextMgr
 from .jupyter_kernel import Kernel
+from .persistence import StatePersistence
 from .requirements import install_requirements
 from .state import State, StateVal
 from .stubs.generator import StubsGenerator
@@ -107,7 +109,9 @@ def _is_requirements_file(path: str, path_module: ModuleType = os.path) -> bool:
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Component setup, run import config flow for each entry in config."""
-    await restore_state(hass)
+    persistence = StatePersistence(hass)
+    hass.data.setdefault(DOMAIN, {})[PERSISTENCE] = persistence
+    await persistence.async_load()
     if DOMAIN in config:
         hass.async_create_task(
             hass.config_entries.flow.async_init(
@@ -116,25 +120,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         )
 
     return True
-
-
-async def restore_state(hass: HomeAssistant) -> None:
-    """Restores the persisted pyscript state."""
-    # this is a hack accessing hass internals; should re-implement using RestoreEntity
-    # if hass internals change, log the error rather than failing pyscript setup
-    try:
-        restore_data = hass.data[DATA_RESTORE_STATE]
-        # Home Assistant 2026.11 split last_states by entity id and by registry id;
-        # pyscript states have no registry entry
-        last_states = getattr(restore_data, "last_states_by_entity_id", None)
-        if last_states is None:
-            last_states = restore_data.last_states  # type: ignore[attr-defined]  # HA < 2026.11
-        for entity_id, value in last_states.items():
-            if entity_id.startswith("pyscript."):
-                last_state = value.state
-                hass.states.async_set(entity_id, last_state.state, last_state.attributes)
-    except Exception as exc:
-        _LOGGER.error("Unable to restore persisted pyscript state variables: %s", exc)
 
 
 async def update_yaml_config(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
@@ -512,6 +497,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
     if doing_reload:
         start_global_contexts(global_ctx_only="*")
 
+    hass.data[DOMAIN][UNSUB_LISTENERS].append(async_at_started(hass, hass.data[DOMAIN][PERSISTENCE].started))
     return True
 
 
@@ -528,6 +514,7 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
     await Function.waiter_sync()
     await Function.waiter_stop()
     await Function.reaper_stop()
+    await hass.data[DOMAIN][PERSISTENCE].async_flush()
 
     return True
 
