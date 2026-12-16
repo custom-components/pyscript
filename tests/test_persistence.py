@@ -13,6 +13,7 @@ from custom_components.pyscript.state import State
 from homeassistant.core import State as HassState
 from homeassistant.helpers.restore_state import DATA_RESTORE_STATE
 from homeassistant.util import dt as dt_util
+from homeassistant.util.file import WriteError
 
 KEY = "pyscript.states"
 
@@ -245,3 +246,23 @@ def save_last():
     else:
         assert await hass.config_entries.async_unload(hass.data[DOMAIN][CONFIG_ENTRY].entry_id)
     assert hass_storage[KEY]["data"] == {"pyscript.last": record("final")}
+
+
+@pytest.mark.parametrize("fail_write", [False, True])
+async def test_quiet_shutdown_after_delayed_save(hass, hass_storage, pyscript, caplog, fail_write):
+    """A failed batch gets another chance at shutdown without further state changes."""
+    seed(hass_storage, {"pyscript.counter": record("15")})
+    await pyscript.start('state.persist("pyscript.counter")\npyscript.counter = 30')
+    if fail_write:
+        with patch(
+            "homeassistant.helpers.storage._FileStoreIO.async_write", side_effect=WriteError("disk full")
+        ):
+            await save_batch(hass)
+        assert "Error writing config for pyscript.states" in caplog.text
+        assert hass_storage[KEY]["data"] == {"pyscript.counter": record("15")}
+    else:
+        await save_batch(hass)
+        assert hass_storage[KEY]["data"] == {"pyscript.counter": record("30")}
+
+    await hass.async_stop(force=True)
+    assert hass_storage[KEY]["data"] == {"pyscript.counter": record("30")}

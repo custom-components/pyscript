@@ -5,7 +5,7 @@ import json
 import logging
 from typing import Any
 
-from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, EVENT_STATE_CHANGED
 from homeassistant.core import Event, HomeAssistant, State, callback, valid_entity_id
 from homeassistant.helpers.event import EventStateChangedData
 from homeassistant.helpers.json import JSONEncoder, json_bytes
@@ -60,6 +60,7 @@ class StatePersistence:
         self._started = False
         self._writable = False
         self._pending = False
+        self._final_save_armed = False
 
     async def async_load(self) -> None:
         """Restore variables before any script runs, including scripts that read before persist()."""
@@ -146,8 +147,18 @@ class StatePersistence:
     def _schedule_save(self) -> None:
         """Keep the first deadline, even when a variable changes continuously."""
         if self._writable and not self._pending:
+            if not self._final_save_armed:
+                self._hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._save_at_stop)
+                self._final_save_armed = True
             self._pending = True
             self._store.async_delay_save(self._snapshot, SAVE_DELAY)
+
+    @callback
+    def _save_at_stop(self, _event: Event) -> None:
+        """Request a final snapshot even if the last delayed write appeared to finish."""
+        # Store can log a disk failure without telling us. Keep pending batches
+        # intact, otherwise request one more write during HA's final write phase.
+        self._schedule_save()
 
     def _snapshot(self) -> Records:
         """Read the latest HA states at write time and retain the last good value on error."""
