@@ -2681,11 +2681,13 @@ Pyscript restores saved values and attributes before loading any scripts. Callin
 this HASS run, including across script reloads. A default value only applies if the variable
 doesn't exist. Default attributes fill in missing keys without replacing existing ones.
 
-If a script stops calling ``state.persist()``, Pyscript keeps the last saved value for a
-seven-day grace period starting after startup. It drops the saved copy on a subsequent
-save if the variable is still unclaimed. This gives a repaired script a chance to reclaim
-the value at startup. Deleting the variable explicitly removes its saved copy on the next
-save. Creating it again in the same run resumes saving if it was registered in that run.
+Call ``state.persist()`` on every HASS start. If no script registers a restored variable,
+Pyscript logs a warning and removes the saved copy on the first save after startup.
+This also applies if a script fails to load. The live value remains available for the rest
+of that run. A later call to ``state.persist()`` starts saving the current value again.
+
+Deleting a variable removes its saved copy on the next save. If you recreate it during
+the same run, Pyscript resumes saving it if it was registered in that run.
 
 Pyscript batches changes for up to one minute and flushes pending changes on normal shutdown.
 A power failure can lose the pending batch. Attributes are stored as JSON, so a datetime,

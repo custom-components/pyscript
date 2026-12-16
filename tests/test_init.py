@@ -156,7 +156,7 @@ async def test_restore_state(hass, hass_storage):
     assert restored.attributes == {"attr1": "abc"}
     assert hass.states.get("sensor.not_pyscript") is None
     assert hass_storage["pyscript.states"]["data"] == {
-        "pyscript.restored": {"state": "123", "attributes": {"attr1": "abc"}, "unclaimed_since": None}
+        "pyscript.restored": {"state": "123", "attributes": {"attr1": "abc"}}
     }
 
 

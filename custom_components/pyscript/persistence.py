@@ -1,7 +1,6 @@
 """Save and restore state.persist() variables for one Home Assistant instance."""
 
 from copy import deepcopy
-from datetime import timedelta
 import json
 import logging
 from typing import Any
@@ -11,13 +10,11 @@ from homeassistant.core import Event, HomeAssistant, State, callback, valid_enti
 from homeassistant.helpers.event import EventStateChangedData
 from homeassistant.helpers.json import JSONEncoder, json_bytes
 from homeassistant.helpers.storage import Store
-from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, LOGGER_PATH
 
 _LOGGER = logging.getLogger(LOGGER_PATH + ".persistence")
 SAVE_DELAY = 60
-RETENTION = timedelta(days=7)
 Records = dict[str, dict[str, Any]]
 
 
@@ -26,7 +23,6 @@ def _record(state: State) -> dict[str, Any]:
     return {
         "state": state.state,
         "attributes": json.loads(json_bytes(state.attributes)),
-        "unclaimed_since": None,
     }
 
 
@@ -107,41 +103,34 @@ class StatePersistence:
             try:
                 if not name.startswith(f"{DOMAIN}.") or not valid_entity_id(name):
                     raise ValueError("invalid pyscript entity ID")
+                if not isinstance(record, dict):
+                    raise ValueError("expected a record mapping")
                 if not isinstance(record["state"], str) or not isinstance(record["attributes"], dict):
                     raise ValueError("invalid state or attributes")
-                since = record["unclaimed_since"]
-                if since is not None and not isinstance(since, (int, float)):
-                    raise ValueError("invalid unclaimed_since")
-                self._hass.states.async_set(name, record["state"], deepcopy(record["attributes"]))
+                attributes = record["attributes"]
+                self._hass.states.async_set(name, record["state"], deepcopy(attributes))
             except Exception as exc:
                 _LOGGER.warning("Cannot restore %s: %s", name, exc)
                 continue
-            self._saved[name] = record
+            self._saved[name] = {"state": record["state"], "attributes": attributes}
 
     def persist(self, name: str) -> None:
         """Register even a name that has no current state or default."""
-        name = name.lower()
-        self._active.add(name)
-        if name in self._saved:
-            self._saved[name]["unclaimed_since"] = None
+        self._active.add(name.lower())
         self._schedule_save()
 
     @callback
     def started(self, hass: HomeAssistant) -> None:
-        """Only start aging unclaimed records once the scripts have had a chance to run."""
+        """Schedule pruning of saved names that were not registered in this run."""
         if self._started:
             return
         self._started = True
-        now = dt_util.utcnow().timestamp()
-        for name in self._saved.keys() - self._active:
-            record = self._saved[name]
-            if record["unclaimed_since"] is None:
-                record["unclaimed_since"] = now
+        if self._saved.keys() - self._active:
             self._schedule_save()
 
     @callback
     def _tracked(self, data: EventStateChangedData) -> bool:
-        """Keep unclaimed snapshots unchanged unless explicitly deleted."""
+        """Keep unregistered snapshots unchanged unless explicitly deleted."""
         name = data["entity_id"]
         return name in self._active or (name in self._saved and data.get("new_state") is None)
 
@@ -164,10 +153,13 @@ class StatePersistence:
         """Read the latest HA states at write time and retain the last good value on error."""
         self._pending = False
         if self._started:
-            cutoff = (dt_util.utcnow() - RETENTION).timestamp()
-            for name in self._saved.keys() - self._active:
-                if self._saved[name]["unclaimed_since"] <= cutoff:
+            if dropped := sorted(self._saved.keys() - self._active):
+                for name in dropped:
                     del self._saved[name]
+                _LOGGER.warning(
+                    "Dropping saved pyscript state not passed to state.persist() in this run: %s",
+                    ", ".join(dropped),
+                )
 
         for name in self._active:
             state = self._hass.states.get(name)

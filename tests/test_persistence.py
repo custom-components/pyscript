@@ -17,9 +17,9 @@ from homeassistant.util import dt as dt_util
 KEY = "pyscript.states"
 
 
-def record(value, attrs=None, since=None):
+def record(value, attrs=None):
     """Build a record as saved by a previous run."""
-    return {"state": value, "attributes": attrs or {}, "unclaimed_since": since}
+    return {"state": value, "attributes": attrs or {}}
 
 
 def seed(storage, entries):
@@ -82,7 +82,7 @@ state.persist("pyscript.Later")
     }
 
 
-async def test_changes_and_deletion(hass, hass_storage, pyscript):
+async def test_changes_and_deletion(hass, hass_storage, pyscript, caplog):
     """Keep the first deadline and read the latest state, including external changes."""
     seed(hass_storage, {"pyscript.retired": record("remove me")})
     await pyscript.start('state.persist("pyscript.counter", 0)')
@@ -90,11 +90,12 @@ async def test_changes_and_deletion(hass, hass_storage, pyscript):
         State.set("pyscript.counter", value)
         await hass.async_block_till_done()
     assert "pyscript.counter" not in hass_storage[KEY]["data"]
+    hass.states.async_remove("pyscript.retired")
     await save_batch(hass)
-    assert hass_storage[KEY]["data"]["pyscript.counter"] == record("4")
+    assert hass_storage[KEY]["data"] == {"pyscript.counter": record("4")}
+    assert "Dropping saved pyscript state" not in caplog.text
 
     hass.states.async_set("pyscript.counter", "external", {"a": 1, "b": 2})
-    hass.states.async_remove("pyscript.retired")
     await save_batch(hass)
     assert hass_storage[KEY]["data"] == {"pyscript.counter": record("external", {"a": 1, "b": 2})}
 
@@ -111,49 +112,68 @@ async def test_changes_and_deletion(hass, hass_storage, pyscript):
     assert hass_storage[KEY]["data"] == {"pyscript.counter": record("back")}
 
 
-async def test_no_expiry_before_scripts(hass, hass_storage):
-    """A setup failure must not age or prune records, even if another save runs."""
-    old = (dt_util.utcnow() - timedelta(days=8)).timestamp()
-    seed(hass_storage, {"pyscript.old": record("1", since=old), "pyscript.quiet": record("2")})
+async def test_no_drop_before_scripts(hass, hass_storage, caplog):
+    """A setup failure must not drop unregistered saved records, even if another save runs."""
+    seed(hass_storage, {"pyscript.old": record("1"), "pyscript.quiet": record("2")})
     await async_setup(hass, {})
     hass.data[DOMAIN][PERSISTENCE].persist("pyscript.other")
     await save_batch(hass)
     assert hass_storage[KEY]["data"] == {
-        "pyscript.old": record("1", since=old),
+        "pyscript.old": record("1"),
         "pyscript.quiet": record("2"),
     }
+    assert "Dropping saved pyscript state" not in caplog.text
 
 
-async def test_unclaimed_grace_period(hass, hass_storage, pyscript):
-    """A quiet startup ages unclaimed records without touching live states or refreshing old stamps."""
-    now = dt_util.utcnow()
-    recent = (now - timedelta(days=6)).timestamp()
-    old = (now - timedelta(days=8)).timestamp()
+async def test_unregistered_values_are_not_saved(hass, hass_storage, pyscript, caplog):
+    """Drop all unregistered saved records on first post-start save while leaving live states intact."""
+    seed(hass_storage, {"pyscript.quiet": record("15"), "pyscript.x": record("15")})
+    await pyscript.start("""
+pyscript.seen = pyscript.x
+pyscript.x = 30
+""")
+    await save_batch(hass)
+
+    assert hass_storage[KEY]["data"] == {}
+    assert hass.states.get("pyscript.seen").state == "15"
+    assert hass.states.get("pyscript.x").state == "30"
+    assert hass.states.get("pyscript.quiet").state == "15"
+    assert "pyscript.quiet, pyscript.x" in caplog.text
+
+    # Later saves in the same run must not repeat the drop warning.
+    await State.persist("pyscript.new", "ok")
+    await save_batch(hass)
+    assert hass_storage[KEY]["data"] == {"pyscript.new": record("ok")}
+    assert caplog.text.count("Dropping saved pyscript state") == 1
+
+
+async def test_late_persist_saves_current_live_state(hass, hass_storage, pyscript, caplog):
+    """Late state.persist() saves the current live value, whether before or after the first save."""
     seed(
         hass_storage,
         {
-            "pyscript.quiet": record("1"),
-            "pyscript.recent": record("2", since=recent),
-            "pyscript.expired": record("3", since=old),
+            "pyscript.before_flush": record("15"),
+            "pyscript.after_flush": record("15", {"kept": 1}),
         },
     )
     await pyscript.start("")
-    hass.states.async_set("pyscript.recent", "unregistered change")
-    await save_batch(hass)
-    saved = hass_storage[KEY]["data"]
-    assert saved.keys() == {"pyscript.quiet", "pyscript.recent"}
-    assert now.timestamp() <= saved["pyscript.quiet"]["unclaimed_since"] <= dt_util.utcnow().timestamp()
-    assert saved["pyscript.recent"] == record("2", since=recent)
-    assert hass.states.get("pyscript.expired").state == "3"
+    State.set("pyscript.before_flush", 30)
+    State.set("pyscript.after_flush", 30, {"kept": 1})
 
-
-async def test_reclaim_after_downtime(hass, hass_storage, pyscript):
-    """A script fixed after eight days offline can reclaim the restored value."""
-    old = (dt_util.utcnow() - timedelta(days=8)).timestamp()
-    seed(hass_storage, {"pyscript.repaired": record("old", since=old)})
-    await pyscript.start('state.persist("pyscript.repaired", "default")')
+    await State.persist("pyscript.before_flush", 0)
     await save_batch(hass)
-    assert hass_storage[KEY]["data"] == {"pyscript.repaired": record("old")}
+    assert hass_storage[KEY]["data"] == {"pyscript.before_flush": record("30")}
+    warnings = [msg for msg in caplog.messages if "Dropping saved pyscript state" in msg]
+    assert len(warnings) == 1
+    assert "pyscript.after_flush" in warnings[0]
+    assert "pyscript.before_flush" not in warnings[0]
+
+    await State.persist("pyscript.after_flush", 0, {"kept": 2, "added": "yes"})
+    await save_batch(hass)
+    assert hass_storage[KEY]["data"] == {
+        "pyscript.before_flush": record("30"),
+        "pyscript.after_flush": record("30", {"kept": 1, "added": "yes"}),
+    }
 
 
 async def test_bad_record_and_unserializable_update(hass, hass_storage, pyscript, caplog):
