@@ -49,6 +49,7 @@ from .const import (
     REQUIREMENTS_FILE,
     SERVICE_GENERATE_STUBS,
     SERVICE_JUPYTER_KERNEL_START,
+    STORAGE,
     UNSUB_LISTENERS,
     WATCHDOG_TASK,
 )
@@ -59,6 +60,7 @@ from .global_ctx import GlobalContext, GlobalContextMgr
 from .jupyter_kernel import Kernel
 from .requirements import install_requirements
 from .state import State, StateVal
+from .storage import Storage
 from .stubs.generator import StubsGenerator
 from .task_functions import TaskFunctions
 
@@ -345,6 +347,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         await hass.async_add_executor_job(os_makedirs, pyscript_folder)
 
     hass.data.setdefault(DOMAIN, {})
+    if STORAGE not in hass.data[DOMAIN]:
+        hass.data[DOMAIN][STORAGE] = Storage(hass)
+    hass.data[DOMAIN][STORAGE].register_functions()
     hass.data[DOMAIN][CONFIG_ENTRY] = config_entry
     hass.data[DOMAIN][UNSUB_LISTENERS] = []
 

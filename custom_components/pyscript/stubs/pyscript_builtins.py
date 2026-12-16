@@ -426,6 +426,78 @@ class state:
         ...
 
 
+class storage:
+    """Explicit durable JSON key-value storage separate from Home Assistant states."""
+
+    @staticmethod
+    def delete(key: str) -> bool:
+        """Delete a stored key if present.
+
+        Args:
+            key: String storage key to remove.
+
+        Returns:
+            bool: ``True`` if a live entry was removed, ``False`` otherwise.
+        """
+        ...
+
+    @staticmethod
+    def expire(key: str, seconds: int | float | None) -> None:
+        """Set or clear an expiration timeout on an existing key.
+
+        Args:
+            key: Existing live storage key.
+            seconds: Positive TTL in seconds, or ``None`` to clear expiration.
+        """
+        ...
+
+    @staticmethod
+    def get(key: str, default: Any = ...) -> Any:
+        """Return a detached copy of a stored JSON value.
+
+        Args:
+            key: String storage key to look up.
+            default: Fallback for a missing or expired key. Omit to raise ``KeyError``.
+
+        Returns:
+            Any: Detached JSON value (``dict``, ``list``, ``str``, ``int``, ``float``, ``bool``, or ``None``).
+        """
+        ...
+
+    @staticmethod
+    def keys() -> list[str]:
+        """List all non-expired keys in storage.
+
+        Returns:
+            list[str]: Active storage keys.
+        """
+        ...
+
+    @staticmethod
+    def set(key: str, value: Any, ttl: int | float | None = ...) -> None:
+        """Persist detached JSON data under ``key``.
+
+        Args:
+            key: String storage key.
+            value: JSON-serializable data (including ``None``).
+            ttl: Positive expiration in seconds, or ``None`` to clear an existing deadline.
+                Omitting ``ttl`` preserves any existing deadline on ``key``.
+        """
+        ...
+
+    @staticmethod
+    def ttl(key: str) -> float | None:
+        """Return the remaining lifetime of an existing key.
+
+        Args:
+            key: Existing live storage key.
+
+        Returns:
+            float | None: Remaining seconds before expiry, or ``None`` if the key has no expiration.
+        """
+        ...
+
+
 class event:
     """Helpers for interacting with Home Assistant's event bus."""
 
