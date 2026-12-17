@@ -1653,7 +1653,9 @@ Expired keys become inaccessible at their deadline. A later write removes them f
 Pyscript loads the store before scripts run. Reads use the last successfully saved value,
 even while another script is saving a new one. If Pyscript cannot load an existing file,
 storage calls raise ``HomeAssistantError`` for the rest of that run. Supplying a default
-does not hide a load error.
+does not hide a load error. If Home Assistant moves the damaged file aside, later
+starts also report the error. Restore ``.storage/pyscript.storage`` from a backup and
+restart Home Assistant to resume using storage.
 
 Pyscript saves one change at a time. A write waits for Home Assistant to save the data
 and raises ``HomeAssistantError`` if Pyscript cannot verify the result. During shutdown,

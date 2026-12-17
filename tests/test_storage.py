@@ -199,17 +199,19 @@ async def test_invalid_file_does_not_become_an_empty_store(tmp_path, contents):
     path = tmp_path / ".storage" / KEY
     path.parent.mkdir()
     path.write_text(contents, encoding="utf-8")
-    async with async_test_home_assistant(config_dir=str(tmp_path)) as hass:
-        try:
-            storage = await Storage.async_load(hass)
-            with pytest.raises(HomeAssistantError):
-                storage.get("settings", default={})
-            with pytest.raises(HomeAssistantError):
-                await storage.set("settings", "replacement")
-            with pytest.raises(HomeAssistantError):
-                storage.keys()
-        finally:
-            await hass.async_stop(force=True)
+    # HA can move a damaged file on the first start. It is still unsafe to use defaults.
+    for _ in range(2):
+        async with async_test_home_assistant(config_dir=str(tmp_path)) as hass:
+            try:
+                storage = await Storage.async_load(hass)
+                with pytest.raises(HomeAssistantError):
+                    storage.get("settings", default={})
+                with pytest.raises(HomeAssistantError):
+                    await storage.set("settings", "replacement")
+                with pytest.raises(HomeAssistantError):
+                    storage.keys()
+            finally:
+                await hass.async_stop(force=True)
 
     files = list(path.parent.glob(f"{KEY}*"))
     assert len(files) == 1

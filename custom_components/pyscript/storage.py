@@ -5,7 +5,6 @@ from copy import deepcopy
 import json
 import logging
 import math
-import os
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -15,10 +14,10 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, LOGGER_PATH
 from .function import Function
+from .store_helpers import Records, async_load_store
 
 _LOGGER = logging.getLogger(LOGGER_PATH + ".storage")
 _UNSET: Any = object()
-Records = dict[str, dict[str, Any]]
 
 
 def _validate_key(key: Any) -> None:
@@ -92,10 +91,8 @@ class Storage:
         """Load before scripts run. Keep storage unavailable for this run if loading fails."""
         storage = cls(hass)
         try:
-            # HA moves malformed files aside and returns None, just as for a first install.
-            existed = await hass.async_add_executor_job(os.path.exists, storage._store.path)
-            raw = await storage._store.async_load()
-            storage._committed = {} if raw is None and not existed else _validate_records(raw)
+            raw = await async_load_store(hass, storage._store)
+            storage._committed = {} if raw is None else _validate_records(raw)
         except Exception as exc:
             _LOGGER.error("Cannot load pyscript storage, storage disabled for this run: %s", exc)
         return storage
