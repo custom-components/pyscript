@@ -1601,10 +1601,14 @@ or ``float()``). Attributes keep their native type.
 Persistent Storage
 ^^^^^^^^^^^^^^^^^^
 
-Use ``storage.*`` to save small amounts of data independently of HASS entities. All Pyscript
-scripts share one store. Keys are strings, so choose names specific to your script.
-A key survives restarts even if no script reads or writes it. It stays until you delete it
-or set an expiration.
+Use ``state.persist()`` for a live Home Assistant entity, such as a counter on a dashboard.
+Call it on every start. Use ``storage.*`` for data that a script saves and reads by name,
+such as calibration settings. Saving a key creates no entity. The key survives even if
+the script skips a restart. It stays until you delete it or set an expiration.
+
+All Pyscript scripts share one store. Use a name specific to your script. The store is
+intended for small, occasional updates, such as a few kilobytes of settings. Each change
+writes and checks the whole store. Avoid recording a stream of sensor readings here.
 
 .. code:: python
 
@@ -1646,11 +1650,18 @@ or set an expiration.
 Time while HASS is offline counts toward expiration. Reads never extend the deadline.
 Expired keys become inaccessible at their deadline. A later write removes them from disk.
 
-Each change saves the shared store using HASS's atomic file writes. During shutdown
-HASS can defer the write until its final save. Individual operations are serialized.
-If two tasks read, modify and write the same key, the last write wins. A load failure
-or an unverified write raises ``HomeAssistantError``. Use this API for occasional changes,
-since each write saves and checks the entire store.
+Pyscript loads the store before scripts run. Reads use the last successfully saved value,
+even while another script is saving a new one. If Pyscript cannot load an existing file,
+storage calls raise ``HomeAssistantError`` for the rest of that run. Supplying a default
+does not hide a load error.
+
+Pyscript saves one change at a time. A write waits for Home Assistant to save the data
+and raises ``HomeAssistantError`` if Pyscript cannot verify the result. During shutdown,
+Home Assistant can defer the disk write until its final save.
+
+Reading a value and then writing a new one takes two calls. Two tasks can both read
+``5`` and both write ``6``. If every increment matters, have one task handle all updates
+to that counter.
 
 If a HASS entity or service shares a name with a storage function, use
 ``state.get("storage.get")`` or ``service.call("storage", "get", ...)`` to access it.

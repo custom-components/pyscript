@@ -1,11 +1,11 @@
 """Explicit durable key-value storage for pyscript backed by Home Assistant's Store."""
 
 import asyncio
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from copy import deepcopy
 import json
+import logging
 import math
+import os
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -13,9 +13,10 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .const import DOMAIN, LOGGER_PATH
 from .function import Function
 
+_LOGGER = logging.getLogger(LOGGER_PATH + ".storage")
 _UNSET: Any = object()
 Records = dict[str, dict[str, Any]]
 
@@ -84,8 +85,27 @@ class Storage:
         self._hass = hass
         self._store = Store[Records](hass, 1, f"{DOMAIN}.storage", atomic_writes=True)
         self._lock = asyncio.Lock()
-        self._records: Records = {}
-        self._loaded = False
+        self._committed: Records | None = None
+
+    @classmethod
+    async def async_load(cls, hass: HomeAssistant) -> "Storage":
+        """Load before scripts run. Keep storage unavailable for this run if loading fails."""
+        storage = cls(hass)
+        try:
+            # HA moves malformed files aside and returns None, just as for a first install.
+            existed = await hass.async_add_executor_job(os.path.exists, storage._store.path)
+            raw = await storage._store.async_load()
+            storage._committed = {} if raw is None and not existed else _validate_records(raw)
+        except Exception as exc:
+            _LOGGER.error("Cannot load pyscript storage, storage disabled for this run: %s", exc)
+        return storage
+
+    @property
+    def _records(self) -> Records:
+        """Return the last verified snapshot, even while another task is writing."""
+        if self._committed is None:
+            raise HomeAssistantError("Pyscript storage is unavailable")
+        return self._committed
 
     def register_functions(self) -> None:
         """Register storage.* built-in functions."""
@@ -100,19 +120,6 @@ class Storage:
             }
         )
 
-    @asynccontextmanager
-    async def _locked(self) -> AsyncIterator[float]:
-        """Load on first use and serialize each operation through its final write."""
-        async with self._lock:
-            if not self._loaded:
-                try:
-                    raw = await self._store.async_load()
-                    self._records = {} if raw is None else _validate_records(raw)
-                except Exception as exc:
-                    raise HomeAssistantError("Cannot load pyscript storage") from exc
-                self._loaded = True
-            yield dt_util.utcnow().timestamp()
-
     def _active_records(self, now: float) -> Records:
         """Return a shallow dict of non-expired records."""
         return {key: rec for key, rec in self._records.items() if not _is_expired(rec, now)}
@@ -122,33 +129,35 @@ class Storage:
         # A script can be cancelled during disk I/O. Finish the write under the lock
         # so a later mutation cannot race the executor or use a stale snapshot.
         write = self._hass.async_create_task(self._save(next_records))
-        try:
-            await asyncio.shield(write)
-        except asyncio.CancelledError:
-            await write
-            raise
+        cancelled = None
+        while not write.done():
+            try:
+                await asyncio.shield(write)
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+        write.result()
+        if cancelled is not None:
+            raise cancelled
 
     async def _save(self, records: Records) -> None:
         """Check for write failures that HA's Store logs without raising."""
-        self._loaded = False
         await self._store.async_save(records)
         saved = await self._store.async_load()
         # Compare JSON types too, since Python treats True, 1 and 1.0 as equal.
         if json.dumps(saved, sort_keys=True) != json.dumps(records, sort_keys=True):
             raise HomeAssistantError("Failed to persist pyscript storage update")
-        self._records = records
-        self._loaded = True
+        self._committed = records
 
-    async def get(self, key: str, default: Any = _UNSET) -> Any:
+    def get(self, key: str, default: Any = _UNSET) -> Any:
         """Return a detached copy of key's value, or default, or raise KeyError."""
         _validate_key(key)
-        async with self._locked() as now:
-            record = self._records.get(key)
-            if record is None or _is_expired(record, now):
-                if default is _UNSET:
-                    raise KeyError(key)
-                return default
-            return deepcopy(record["value"])
+        now = dt_util.utcnow().timestamp()
+        record = self._records.get(key)
+        if record is None or _is_expired(record, now):
+            if default is _UNSET:
+                raise KeyError(key)
+            return default
+        return deepcopy(record["value"])
 
     async def set(self, key: str, value: Any, ttl: Any = _UNSET) -> None:
         """Store detached JSON data under key, preserving deadline unless ttl is given."""
@@ -156,7 +165,8 @@ class Storage:
         detached = _detach_json(value)
         parsed_ttl = None if ttl is _UNSET else _parse_seconds(ttl)
 
-        async with self._locked() as now:
+        async with self._lock:
+            now = dt_util.utcnow().timestamp()
             next_records = self._active_records(now)
             if ttl is _UNSET:
                 existing = next_records.get(key)
@@ -168,36 +178,38 @@ class Storage:
             next_records[key] = {"value": detached, "expires_at": expires_at}
             await self._commit_locked(next_records)
 
-    async def keys(self) -> list[str]:
+    def keys(self) -> list[str]:
         """Return a list of all non-expired keys."""
-        async with self._locked() as now:
-            return [key for key, rec in self._records.items() if not _is_expired(rec, now)]
+        now = dt_util.utcnow().timestamp()
+        return [key for key, rec in self._records.items() if not _is_expired(rec, now)]
 
     async def delete(self, key: str) -> bool:
         """Delete key if present, returning whether a live entry was removed."""
         _validate_key(key)
-        async with self._locked() as now:
+        async with self._lock:
+            now = dt_util.utcnow().timestamp()
             next_records = self._active_records(now)
             existed = next_records.pop(key, None) is not None
             if len(next_records) != len(self._records):
                 await self._commit_locked(next_records)
             return existed
 
-    async def ttl(self, key: str) -> float | None:
+    def ttl(self, key: str) -> float | None:
         """Return remaining seconds before key expires, None if permanent, or raise KeyError."""
         _validate_key(key)
-        async with self._locked() as now:
-            record = self._records.get(key)
-            if record is None or _is_expired(record, now):
-                raise KeyError(key)
-            expires_at = record["expires_at"]
-            return None if expires_at is None else expires_at - now
+        now = dt_util.utcnow().timestamp()
+        record = self._records.get(key)
+        if record is None or _is_expired(record, now):
+            raise KeyError(key)
+        expires_at = record["expires_at"]
+        return None if expires_at is None else expires_at - now
 
     async def expire(self, key: str, seconds: int | float | None) -> None:
         """Set or clear an expiration timeout on an existing live key."""
         _validate_key(key)
         parsed = _parse_seconds(seconds)
-        async with self._locked() as now:
+        async with self._lock:
+            now = dt_util.utcnow().timestamp()
             record = self._records.get(key)
             if record is None or _is_expired(record, now):
                 raise KeyError(key)

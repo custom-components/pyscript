@@ -348,7 +348,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
     hass.data.setdefault(DOMAIN, {})
     if STORAGE not in hass.data[DOMAIN]:
-        hass.data[DOMAIN][STORAGE] = Storage(hass)
+        hass.data[DOMAIN][STORAGE] = await Storage.async_load(hass)
     hass.data[DOMAIN][STORAGE].register_functions()
     hass.data[DOMAIN][CONFIG_ENTRY] = config_entry
     hass.data[DOMAIN][UNSUB_LISTENERS] = []
