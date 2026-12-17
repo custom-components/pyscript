@@ -1,0 +1,7 @@
+# CodeRabbit reviews a pull request only when asked with "@coderabbitai review"
+reviews:
+  auto_review:
+    enabled: false
+  high_level_summary: false
+chat:
+  auto_reply: false
