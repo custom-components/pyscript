@@ -5,7 +5,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant.common import async_fire_time_changed, mock_restore_cache
+from pytest_homeassistant.common import (
+    async_fire_time_changed,
+    async_test_home_assistant,
+    mock_restore_cache,
+)
 
 from custom_components.pyscript import async_setup
 from custom_components.pyscript.const import CONFIG_ENTRY, DOMAIN, PERSISTENCE
@@ -52,6 +56,37 @@ async def test_empty_store_skips_import(hass, hass_storage):
     mock_restore_cache(hass, [HassState("pyscript.deleted", "old")])
     await async_setup(hass, {})
     assert hass.states.get("pyscript.deleted") is None
+
+
+async def test_upgrade_keeps_existing_store(hass, hass_storage):
+    """A later run of an old version cannot replace values already migrated."""
+    seed(hass_storage, {"pyscript.x": record("30")})
+    mock_restore_cache(hass, [HassState("pyscript.x", "50")])
+    await async_setup(hass, {})
+    assert hass.states.get("pyscript.x").state == "30"
+
+
+@pytest.mark.parametrize("contents", ['{"version":1,"data":null}', '{"version":'])
+async def test_damaged_store_does_not_restart_migration(tmp_path, contents, caplog):
+    """A failed store load must not restore old HA values or allow new saves."""
+    path = tmp_path / ".storage" / KEY
+    path.parent.mkdir()
+    path.write_text(contents, encoding="utf-8")
+    async with async_test_home_assistant(config_dir=str(tmp_path)) as hass:
+        try:
+            mock_restore_cache(hass, [HassState("pyscript.x", "old")])
+            await async_setup(hass, {})
+            assert "saving disabled" in caplog.text
+            assert hass.states.get("pyscript.x") is None
+            hass.states.async_set("pyscript.x", "new")
+            hass.data[DOMAIN][PERSISTENCE].persist("pyscript.x")
+            await save_batch(hass)
+        finally:
+            await hass.async_stop(force=True)
+
+    files = list(path.parent.glob(f"{KEY}*"))
+    assert len(files) == 1
+    assert files[0].read_text(encoding="utf-8") == contents
 
 
 async def test_empty_import_marks_migration_complete(hass, hass_storage):

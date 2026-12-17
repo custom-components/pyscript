@@ -2662,10 +2662,8 @@ whatever you type back at ``nc`` will be returned by ``client_send()``.
 Persistent State
 ^^^^^^^^^^^^^^^^
 
-Pyscript has the ability to persist state variables in the ``pyscript.`` domain, meaning their
-values and attributes are preserved across HASS restarts. To specify that the value of a particular
-entity persists, you need to request persistence explicitly. This must be done in a code location
-that will be certain to run at startup.
+Call ``state.persist()`` at the top of a script to keep a ``pyscript.`` variable and its
+attributes across Home Assistant restarts. Run this call on every start.
 
 .. code:: python
 
@@ -2676,23 +2674,34 @@ that will be certain to run at startup.
      light.turn_on('light.overhead')
      pyscript.last_light_on = "light.overhead"
 
-Pyscript restores saved values and attributes before loading any scripts. Calling
-``state.persist()`` tells Pyscript to keep saving changes to that variable for the rest of
-this HASS run, including across script reloads. A default value only applies if the variable
-doesn't exist. Default attributes fill in missing keys without replacing existing ones.
+Pyscript restores saved values before scripts run. A script can read a restored value
+before calling ``state.persist()``. The call tells Pyscript to save the current value and
+future changes for the rest of this run, including during script reloads. A default
+value applies only when the variable is missing. Default attributes fill in missing keys.
 
-Call ``state.persist()`` on every HASS start. If no script registers a restored variable,
-Pyscript logs a warning and removes the saved copy on the first save after startup.
-This also applies if a script fails to load. The live value remains available for the rest
-of that run. A later call to ``state.persist()`` starts saving the current value again.
+Suppose Pyscript restores ``15`` and your script changes it to ``30``.
 
-Deleting a variable removes its saved copy on the next save. If you recreate it during
-the same run, Pyscript resumes saving it if it was registered in that run.
+- If a script calls ``state.persist()`` for that variable during this run, the next normal
+  start restores ``30``. The call can come before or after the change.
+- If no script calls it, the live value stays at ``30``. On the first save after startup,
+  Pyscript logs a warning and drops the saved copy. This can also happen if one script
+  fails to load. At the next start, a read raises ``NameError`` unless something creates
+  the variable first.
 
-Pyscript batches changes for up to one minute and flushes pending changes on normal shutdown.
-A power failure can lose the pending batch. Attributes are stored as JSON, so a datetime,
-for example, comes back as a string. On upgrade, Pyscript imports existing persisted states
-from HASS once. Older Pyscript releases cannot read the new store if you downgrade.
+Deleting a variable removes its saved copy on the next save. If you recreate it in the
+same run, Pyscript resumes saving it if it was registered in that run.
+
+Pyscript saves changes in batches of up to one minute and saves again at normal shutdown.
+A crash can lose changes since the last successful save. Attributes are stored as JSON.
+For example, a datetime comes back as a string.
+
+**Upgrading and rolling back**
+
+Back up Home Assistant before upgrading. Pyscript imports the old values once, then
+uses its own file. Home Assistant may discard the old copies. If you go back to an older
+Pyscript release, it cannot read the new file and your scripts may see their defaults.
+If you upgrade again, Pyscript uses the new file as you left it. Changes made with the
+older release do not carry over.
 
 Language Limitations
 ^^^^^^^^^^^^^^^^^^^^
