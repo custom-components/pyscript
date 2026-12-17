@@ -2695,6 +2695,10 @@ Pyscript saves changes in batches of up to one minute and saves again at normal 
 A crash can lose changes since the last successful save. Attributes are stored as JSON.
 For example, a datetime comes back as a string.
 
+If Home Assistant moves a damaged file aside, Pyscript stops saving these variables
+and skips the old import on later starts. Restore ``.storage/pyscript.states`` from a
+backup and restart Home Assistant to resume saving.
+
 **Upgrading and rolling back**
 
 Back up Home Assistant before upgrading. Pyscript imports the old values once, then

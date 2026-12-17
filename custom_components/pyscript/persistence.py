@@ -3,7 +3,6 @@
 from copy import deepcopy
 import json
 import logging
-import os
 from typing import Any
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, EVENT_STATE_CHANGED
@@ -13,10 +12,10 @@ from homeassistant.helpers.json import JSONEncoder, json_bytes
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, LOGGER_PATH
+from .store_helpers import Records, async_load_store
 
 _LOGGER = logging.getLogger(LOGGER_PATH + ".persistence")
 SAVE_DELAY = 60
-Records = dict[str, dict[str, Any]]
 
 
 def _record(state: State) -> dict[str, Any]:
@@ -66,11 +65,7 @@ class StatePersistence:
     async def async_load(self) -> None:
         """Restore variables before any script runs, including scripts that read before persist()."""
         try:
-            # HA moves malformed files aside and returns None, just as for a first install.
-            existed = await self._hass.async_add_executor_job(os.path.exists, self._store.path)
-            records = await self._store.async_load()
-            if records is None and existed:
-                raise ValueError("existing state file could not be loaded")
+            records = await async_load_store(self._hass, self._store)
             if records is not None and not isinstance(records, dict):
                 raise ValueError("expected a mapping of entity IDs")
         except Exception as exc:

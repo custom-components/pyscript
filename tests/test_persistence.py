@@ -72,17 +72,20 @@ async def test_damaged_store_does_not_restart_migration(tmp_path, contents, capl
     path = tmp_path / ".storage" / KEY
     path.parent.mkdir()
     path.write_text(contents, encoding="utf-8")
-    async with async_test_home_assistant(config_dir=str(tmp_path)) as hass:
-        try:
-            mock_restore_cache(hass, [HassState("pyscript.x", "old")])
-            await async_setup(hass, {})
-            assert "saving disabled" in caplog.text
-            assert hass.states.get("pyscript.x") is None
-            hass.states.async_set("pyscript.x", "new")
-            hass.data[DOMAIN][PERSISTENCE].persist("pyscript.x")
-            await save_batch(hass)
-        finally:
-            await hass.async_stop(force=True)
+    # The second start sees only HA's recovery copy if it moved the damaged file.
+    for _ in range(2):
+        caplog.clear()
+        async with async_test_home_assistant(config_dir=str(tmp_path)) as hass:
+            try:
+                mock_restore_cache(hass, [HassState("pyscript.x", "old")])
+                await async_setup(hass, {})
+                assert hass.states.get("pyscript.x") is None
+                assert "saving disabled" in caplog.text
+                hass.states.async_set("pyscript.x", "new")
+                hass.data[DOMAIN][PERSISTENCE].persist("pyscript.x")
+                await save_batch(hass)
+            finally:
+                await hass.async_stop(force=True)
 
     files = list(path.parent.glob(f"{KEY}*"))
     assert len(files) == 1
