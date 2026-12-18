@@ -1598,6 +1598,76 @@ Note that in HASS, all state variable values are coerced into strings. For examp
 variable has a numeric value, you might want to convert it to a numeric type (e.g., using ``int()``
 or ``float()``). Attributes keep their native type.
 
+Persistent Storage
+^^^^^^^^^^^^^^^^^^
+
+Use ``state.persist()`` for a live Home Assistant entity, such as a counter on a dashboard.
+Call it on every start. Use ``storage.*`` for data that a script saves and reads by name,
+such as calibration settings. Saving a key creates no entity. The key survives even if
+the script skips a restart. It stays until you delete it or set an expiration.
+
+All Pyscript scripts share one store. Use a name specific to your script. The store is
+intended for small, occasional updates, such as a few kilobytes of settings. Each change
+writes and checks the whole store. Avoid recording a stream of sensor readings here.
+
+.. code:: python
+
+   @service
+   def record_calibration(offset):
+       storage.set("heater.calibration", {"offset": offset, "units": "C"})
+
+   @service
+   def start_guest_mode():
+       storage.set("house.guest_mode", True, ttl=3600)
+
+   @time_trigger("startup")
+   def report_settings():
+       calibration = storage.get("heater.calibration", default={"offset": 0})
+       guest_mode = storage.get("house.guest_mode", default=False)
+       log.info(f"Calibration {calibration}, guest mode {guest_mode}")
+
+``storage.set(key, value, ttl=...)``
+  Saves a copy of a JSON value. Use strings, finite numbers, booleans, ``None``, lists
+  and dictionaries with string keys. A new key has no expiration by default. Updating
+  a key preserves its existing deadline. Pass a positive number of seconds as ``ttl``
+  to set a new deadline, or ``ttl=None`` to remove the deadline.
+``storage.get(key, default=...)``
+  Returns a copy of the value. To save edits to a list or dictionary, call ``storage.set()``
+  again. A missing or expired key raises ``KeyError`` unless you supply a default.
+  Reading a default leaves the key absent. A stored ``None`` is a value and takes
+  precedence over a default.
+``storage.keys()``
+  Lists the keys that have not expired.
+``storage.delete(key)``
+  Removes a key. Returns ``True`` if it was present and ``False`` if absent or expired.
+``storage.expire(key, seconds)``
+  Sets a deadline the specified number of seconds from now. Use ``None`` to remove
+  the deadline. A missing or expired key raises ``KeyError``.
+``storage.ttl(key)``
+  Returns the seconds remaining as a float, or ``None`` for a key without a deadline.
+  A missing or expired key raises ``KeyError``.
+
+Time while HASS is offline counts toward expiration. Reads never extend the deadline.
+Expired keys become inaccessible at their deadline. A later write removes them from disk.
+
+Pyscript loads the store before scripts run. Reads use the last successfully saved value,
+even while another script is saving a new one. If Pyscript cannot load an existing file,
+storage calls raise ``HomeAssistantError`` for the rest of that run. Supplying a default
+does not hide a load error. If Home Assistant moves the damaged file aside, later
+starts also report the error. Restore ``.storage/pyscript.storage`` from a backup and
+restart Home Assistant to resume using storage.
+
+Pyscript saves one change at a time. A write waits for Home Assistant to save the data
+and raises ``HomeAssistantError`` if Pyscript cannot verify the result. During shutdown,
+Home Assistant can defer the disk write until its final save.
+
+Reading a value and then writing a new one takes two calls. Two tasks can both read
+``5`` and both write ``6``. If every increment matters, have one task handle all updates
+to that counter.
+
+If a HASS entity or service shares a name with a storage function, use
+``state.get("storage.get")`` or ``service.call("storage", "get", ...)`` to access it.
+
 Service Calls
 ^^^^^^^^^^^^^
 
