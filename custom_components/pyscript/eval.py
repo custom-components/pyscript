@@ -85,6 +85,7 @@ def ast_eval_exec_factory(ast_ctx, mode):
     async def eval_func(arg_str, eval_globals=None, eval_locals=None):
         eval_ast = AstEval(ast_ctx.name, ast_ctx.global_ctx)
         eval_ast.owner_global_ctx = ast_ctx.owner_global_ctx
+        eval_ast.code_in_file = False
         eval_ast.parse(arg_str, f"{mode}()", mode=mode)
         eval_ast.local_sym_table = ast_ctx.local_sym_table
         if eval_globals is not None:
@@ -374,6 +375,30 @@ class EvalLoopVar(EvalLocalVar):
         """Initialize loop variable, local to the generator expression with genexp_id (or None)."""
         super().__init__(name)
         self.genexp_id = genexp_id
+
+
+class EvalRawFunction:
+    """
+    A function that gets its raw call in a script: the call's AST node, with the arguments not evaluated.
+
+    Each call also gets the context of the code that makes it. Register it with Function.register()
+    like any function. A call in a script goes to call_raw(), which by default evaluates the arguments
+    as usual and passes them to call(); any other call, eg: from task.create(), goes straight to
+    call(), with no node.
+    """
+
+    async def call_raw(self, ast_ctx: "AstEval", node: ast.Call) -> Any:
+        """Handle a call in a script; override to evaluate the arguments in another way."""
+        args, kwargs = await ast_ctx.eval_call_args(node)
+        return await self.call(ast_ctx, node, *args, **kwargs)
+
+    async def call(self, ast_ctx: "AstEval", node: ast.Call | None, /, *args: Any, **kwargs: Any) -> Any:
+        """Handle a call with evaluated arguments; node is None when it isn't a call in a script."""
+        raise NotImplementedError
+
+    def __call__(self, *args: Any, **kwargs: Any) -> NoReturn:
+        """Reject a call from Python code: it needs the context of the pyscript code that calls it."""
+        raise TypeError(f"{self!r} can only be called from pyscript code")
 
 
 def is_pyscript_func(func):
@@ -1048,6 +1073,8 @@ class AstEval:
         self.sym_table_stack: list[SymTable] = []
         self.sym_table = self.global_sym_table
         self.local_sym_table: SymTable = {}
+        # False for code run by eval() or exec(): its AST nodes aren't in the file's source
+        self.code_in_file = True
         self.user_locals: SymTable = {}
         self.curr_func: EvalFunc | None = None
         self.genexp_iter = None  # the outermost iterator of the generator expression being evaluated
@@ -1073,7 +1100,7 @@ class AstEval:
         name = "ast_" + arg.__class__.__name__.lower()
         raise NotImplementedError(f"{self.name}: not implemented ast " + name)
 
-    async def aeval(self, arg, undefined_check=True):
+    async def aeval(self, arg: ast.AST, undefined_check: bool = True) -> Any:
         """Vector to specific function based on ast class type."""
         name = "ast_" + arg.__class__.__name__.lower()
         val = await getattr(self, name, self.ast_not_implemented)(arg)
@@ -2376,13 +2403,11 @@ class AstEval:
     async def ast_call(self, arg):
         """Evaluate function call."""
         func = await self.aeval(arg.func)
-        kwargs = {}
-        for kw_arg in arg.keywords:
-            if kw_arg.arg is None:
-                kwargs.update(await self.aeval(kw_arg.value))
-            else:
-                kwargs[kw_arg.arg] = await self.aeval(kw_arg.value)
-        args = await self.eval_elt_list(arg.args)
+        if isinstance(func, EvalRawFunction):
+            # it gets the raw call, with the arguments not evaluated, so not through call_func()
+            _LOGGER.debug("%s: calling %r with its raw call", self.name, func)
+            return await func.call_raw(self, arg)
+        args, kwargs = await self.eval_call_args(arg)
         #
         # try to deduce function name, although this only works in simple cases
         #
@@ -2395,6 +2420,16 @@ class AstEval:
             func_name = func.get_name()
             func = func.get()
         return await self.call_func(func, func_name, *args, **kwargs)
+
+    async def eval_call_args(self, arg):
+        """Evaluate the positional and keyword arguments of a call."""
+        kwargs = {}
+        for kw_arg in arg.keywords:
+            if kw_arg.arg is None:
+                kwargs.update(await self.aeval(kw_arg.value))
+            else:
+                kwargs[kw_arg.arg] = await self.aeval(kw_arg.value)
+        return await self.eval_elt_list(arg.args), kwargs
 
     @staticmethod
     def class_init(mro):
@@ -2486,6 +2521,9 @@ class AstEval:
             _LOGGER.debug("%s: calling %s(%s, %s)", self.name, func_name, arg_str, kwargs_str)
         if isinstance(func, (EvalFunc, EvalFuncVar)):
             return await func.call(self, *args, **kwargs)
+        if isinstance(func, EvalRawFunction):
+            # not a call in a script, eg: from task.create(), so there is no raw call to pass
+            return await func.call(self, None, *args, **kwargs)
         if isinstance(func, MethodType) and is_pyscript_func(func.__func__):
             # eg, a pyscript function wrapped by classmethod(), bound to the class
             return await func.__func__.call(self, func.__self__, *args, **kwargs)
