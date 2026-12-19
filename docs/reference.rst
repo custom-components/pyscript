@@ -2697,7 +2697,9 @@ For example, a datetime comes back as a string.
 
 If Home Assistant moves a damaged file aside, Pyscript stops saving these variables
 and skips the old import on later starts. Restore ``.storage/pyscript.states`` from a
-backup and restart Home Assistant to resume saving.
+backup and restart Home Assistant to resume saving. Without a backup, delete the damaged
+copies, ``.storage/pyscript.states.corrupt.*``, and restart: Pyscript then starts again
+with no saved values.
 
 **Upgrading and rolling back**
 
