@@ -12,7 +12,7 @@ import pytest
 from pytest_homeassistant.common import mock_restore_cache
 
 import custom_components.pyscript as pyscript_component
-from custom_components.pyscript import decorator_abc, restore_state
+from custom_components.pyscript import decorator_abc
 from custom_components.pyscript.const import DOMAIN
 from custom_components.pyscript.decorators.timing import TrigTime
 from custom_components.pyscript.function import Function
@@ -139,7 +139,7 @@ async def test_setup_makedirs_on_no_dir(hass, caplog):
 
 
 @pytest.mark.asyncio
-async def test_restore_state(hass):
+async def test_restore_state(hass, hass_storage):
     """Test persisted pyscript state variables are restored, and others are ignored."""
     mock_restore_cache(
         hass,
@@ -149,22 +149,32 @@ async def test_restore_state(hass):
         ],
     )
 
-    await restore_state(hass)
+    await pyscript_component.async_setup(hass, {})
 
     restored = hass.states.get("pyscript.restored")
     assert restored.state == "123"
     assert restored.attributes == {"attr1": "abc"}
     assert hass.states.get("sensor.not_pyscript") is None
+    assert hass_storage["pyscript.states"]["data"] == {
+        "pyscript.restored": {"state": "123", "attributes": {"attr1": "abc"}}
+    }
 
 
 @pytest.mark.asyncio
-async def test_restore_state_unexpected_internals(hass, monkeypatch, caplog):
+async def test_restore_state_unexpected_internals(hass, monkeypatch, caplog, hass_storage):
     """Test an unexpected restore state layout is logged instead of raising."""
     monkeypatch.setitem(hass.data, DATA_RESTORE_STATE, SimpleNamespace())
 
-    await restore_state(hass)
+    await pyscript_component.async_setup(hass, {})
 
-    assert "Unable to restore persisted pyscript state variables" in caplog.text
+    assert "Cannot import legacy pyscript states" in caplog.text
+    assert "pyscript.states" not in hass_storage
+
+    # An incompatible legacy cache must not disable the new store.
+    State.init(hass)
+    await State.persist("pyscript.fresh", "new")
+    await hass.async_stop(force=True)
+    assert hass_storage["pyscript.states"]["data"]["pyscript.fresh"]["state"] == "new"
 
 
 @pytest.mark.asyncio

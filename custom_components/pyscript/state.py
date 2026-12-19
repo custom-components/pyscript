@@ -7,7 +7,6 @@ from typing import Any, ClassVar, Self
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant, State as CoreState
-from homeassistant.helpers.restore_state import DATA_RESTORE_STATE
 from homeassistant.helpers.service import async_get_all_descriptions
 
 try:
@@ -60,8 +59,7 @@ except ImportError:
 
 from homeassistant.util import dt as dt_util
 
-from .const import LOGGER_PATH
-from .entity import PyscriptEntity
+from .const import DOMAIN, LOGGER_PATH, PERSISTENCE
 from .function import Function
 
 _LOGGER = logging.getLogger(LOGGER_PATH + ".state")
@@ -185,11 +183,6 @@ class State:
     # pyscript yaml configuration
     #
     pyscript_config: ClassVar[dict[str, Any]] = {}
-
-    #
-    # pyscript vars which have already been registered as persisted
-    #
-    persisted_vars: ClassVar[dict[str, PyscriptEntity]] = {}
 
     #
     # other parameters of all services that have "entity_id" as a parameter
@@ -333,10 +326,6 @@ class State:
             #
             cls.notify_var_last[var_name] = StateVal(cls.hass.states.get(var_name))
 
-        if var_name in cls.persisted_vars:
-            cls.persisted_vars[var_name].set_state(value)
-            cls.persisted_vars[var_name].set_attributes(new_attributes)
-
     @classmethod
     def setattr(cls, var_attr_name, value):
         """Set a state variable's attribute in hass."""
@@ -348,26 +337,12 @@ class State:
         cls.set(f"{parts[0]}.{parts[1]}", **{parts[2]: value})
 
     @classmethod
-    async def register_persist(cls, var_name):
-        """Register pyscript state variable to be persisted with RestoreState."""
-        if var_name.startswith("pyscript.") and var_name not in cls.persisted_vars:
-            # this is a hack accessing hass internals; should re-implement using RestoreEntity
-            restore_data = cls.hass.data[DATA_RESTORE_STATE]
-            this_entity = PyscriptEntity()
-            this_entity.entity_id = var_name
-            cls.persisted_vars[var_name] = this_entity
-            try:
-                restore_data.async_restore_entity_added(this_entity)
-            except TypeError:
-                restore_data.async_restore_entity_added(var_name)
-
-    @classmethod
     async def persist(cls, var_name, default_value=None, default_attributes=None):
         """Persist a pyscript domain state variable, and update with optional defaults."""
         if var_name.count(".") != 1 or not var_name.startswith("pyscript."):
             raise NameError(f"invalid name {var_name} (should be 'pyscript.entity')")
 
-        await cls.register_persist(var_name)
+        cls.hass.data[DOMAIN][PERSISTENCE].persist(var_name)
         exists = cls.exist(var_name)
 
         if not exists and default_value is not None:
