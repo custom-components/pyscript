@@ -2654,14 +2654,30 @@ async def coro1():
 ]
 
 
+def parse_code(parent: AstEval, code: str | list[str]) -> AstEval:
+    """Parse a new snippet in a child interpreter sharing the parent's globals."""
+    ast = AstEval(parent.name, parent.global_ctx)
+    ast.owner_global_ctx = parent.owner_global_ctx
+    Function.install_ast_funcs(ast)
+    ast.parse(code)
+    return ast
+
+
+def make_ast(source: str = "", *, global_ctx: GlobalContext | None = None) -> AstEval:
+    """Create a test interpreter and parse its script."""
+    if global_ctx is None:
+        global_ctx = GlobalContext("test")
+    ast = AstEval(global_ctx.get_name(), global_ctx)
+    Function.install_ast_funcs(ast)
+    ast.parse(source)
+    return ast
+
+
 async def run_one_test(test_data):
     """Run one interpreter test."""
     source, expect = test_data
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
     try:
-        ast.parse(source)
+        ast = make_ast(source)
         result = await ast.eval({"sym_local": 10}, merge_local=True)
         assert result == expect
     except Exception as exc:
@@ -3082,12 +3098,8 @@ except ZeroDivisionError:
 async def run_one_test_exception(test_data):
     """Run one interpreter test that generates an exception."""
     source, expect = test_data
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
     with pytest.raises(expect.exception) as exc:
-        ast.parse(source)
-        await ast.eval()
+        await make_ast(source).eval()
     assert str(exc.value) == expect.message
     formatted = EvalExceptionFormatter(exc.value)
     assert formatted.lineno == expect.lineno, (
@@ -3106,10 +3118,9 @@ async def test_state_val_global_completions(hass):
     """Test completions of a global holding a StateVal list its entity and virtual attributes."""
     hass.data[DOMAIN] = {CONFIG_ENTRY: MockConfigEntry(domain=DOMAIN, data={CONF_ALLOW_ALL_IMPORTS: False})}
     Function.init(hass)
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
+    ast = AstEval("test", global_ctx=GlobalContext("test"))
     attributes = {"entity_id": ["switch.a"], "order": 1}
-    global_ctx.global_sym_table["x"] = StateVal(HassState("group.valves", "on", attributes))
+    ast.global_sym_table["x"] = StateVal(HassState("group.valves", "on", attributes))
 
     assert ast.completions("x.") == {
         "x.entity_id",
@@ -3149,7 +3160,7 @@ async def test_eval_exception_formatter(hass):
 
     module_name = "mod_exc"
     mod = ModuleType(module_name)
-    module_ctx = GlobalContext(module_name, global_sym_table=mod.__dict__, manager=GlobalContextMgr)
+    module_ctx = GlobalContext(module_name, global_sym_table=mod.__dict__)
     module_ctx.module = mod
     module_ctx.file_path = f"modules/{module_name}.py"
     module_ast = AstEval(module_name, global_ctx=module_ctx)
@@ -3161,10 +3172,7 @@ def problem():
     await module_ast.eval()
     GlobalContextMgr.set("modules.mod_exc", module_ctx)
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse("""
+    ast = make_ast("""
 from mod_exc import problem
 
 try:
@@ -3208,10 +3216,7 @@ async def test_eval_exception_chain(hass):
     """Test chain of eval exceptions."""
     hass.data[DOMAIN] = {CONFIG_ENTRY: MockConfigEntry(domain=DOMAIN, data={CONF_ALLOW_ALL_IMPORTS: False})}
     Function.init(hass)
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse("""
+    ast = make_ast("""
 def test_context():
     try:
         try:
@@ -3427,12 +3432,8 @@ async def test_with_matches_python(hass):
     await FunctionType(code, expected_ns)()
     expected = expected_ns["results"]
 
-    global_ctx = GlobalContext(
-        "test", global_sym_table={"failing_acm": failing_acm}, manager=GlobalContextMgr
-    )
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(WITH_SEMANTICS_SOURCE + "results\n")
+    ast = make_ast(WITH_SEMANTICS_SOURCE + "results\n")
+    ast.global_sym_table["failing_acm"] = failing_acm
     assert await ast.eval() == expected
 
     await Function.waiter_sync()
@@ -3477,14 +3478,8 @@ async def test_with_exit_does_not_swallow_cancel(hass):
     msgs = []
     started = asyncio.Event()
     forever = asyncio.Event()
-    global_ctx = GlobalContext(
-        "test",
-        global_sym_table={"msgs": msgs, "started": started, "forever": forever},
-        manager=GlobalContextMgr,
-    )
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(WITH_CANCEL_SOURCE)
+    ast = make_ast(WITH_CANCEL_SOURCE)
+    ast.global_sym_table.update(msgs=msgs, started=started, forever=forever)
     task = asyncio.create_task(ast.eval())
     await started.wait()
     task.cancel()
@@ -4411,22 +4406,17 @@ def run_global_name_test_python(sources):
 async def run_global_name_test(sources):
     """Run the scripts in pyscript and return the last one's result."""
     mod = ModuleType(GLOBAL_MOD_NAME)
-    module_ctx = GlobalContext(GLOBAL_MOD_NAME, global_sym_table=mod.__dict__, manager=GlobalContextMgr)
+    module_ctx = GlobalContext(GLOBAL_MOD_NAME, global_sym_table=mod.__dict__)
     module_ctx.module = mod
     module_ctx.file_path = f"modules/{GLOBAL_MOD_NAME}.py"
-    module_ast = AstEval(GLOBAL_MOD_NAME, global_ctx=module_ctx)
-    Function.install_ast_funcs(module_ast)
-    module_ast.parse(GLOBAL_MOD_SOURCE)
+    module_ast = make_ast(GLOBAL_MOD_SOURCE, global_ctx=module_ctx)
     await module_ast.eval()
     GlobalContextMgr.set(f"modules.{GLOBAL_MOD_NAME}", module_ctx)
     try:
         for source in sources:
-            global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-            ast = AstEval("test", global_ctx=global_ctx)
-            Function.install_ast_funcs(ast)
-            ast.parse(source)
+            ast = make_ast(source)
             await ast.eval()
-        return global_ctx.global_sym_table["result"]
+        return ast.global_sym_table["result"]
     finally:
         GlobalContextMgr.delete(f"modules.{GLOBAL_MOD_NAME}")
 
@@ -4471,17 +4461,12 @@ class Foo:
     FunctionType(compile(check, "test", "exec"), namespace)()
     assert namespace["result"] == expect
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(source)
+    ast = make_ast(source)
     with pytest.raises(ValueError, match="bad class body"):
         await ast.eval()
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(check)
+    ast = parse_code(ast, check)
     await ast.eval()
-    assert global_ctx.global_sym_table["result"] == expect
+    assert ast.global_sym_table["result"] == expect
 
     await Function.waiter_sync()
     await Function.waiter_stop()
@@ -4539,12 +4524,9 @@ async def test_class_body_raises_matches_python(hass):
     exec(compile(CLASS_BODY_RAISES_SOURCE, "test", "exec"), expected_ns)  # pylint: disable=exec-used
     expected = expected_ns["results"]
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(CLASS_BODY_RAISES_SOURCE + "results\n")
+    ast = make_ast(CLASS_BODY_RAISES_SOURCE + "results\n")
     assert await ast.eval() == expected
-    assert "x" in global_ctx.global_sym_table
+    assert "x" in ast.global_sym_table
     assert not ast.sym_table_stack
 
     await Function.waiter_sync()
@@ -4567,22 +4549,20 @@ async def test_class_body_error_reaches_caller(hass):
         with pytest.raises((ValueError, SyntaxError)):
             exec(compile(source, "test", "exec"), {})  # pylint: disable=exec-used
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
+    ast = make_ast()
     for source, exc_type in [
         ('class Foo:\n    raise ValueError("boom")\n', ValueError),
         ("class Foo:\n    for i in range(2):\n        pass\n    raise KeyError(1)\n", KeyError),
     ]:
-        ast.parse(source)
+        ast = parse_code(ast, source)
         with pytest.raises(exc_type):
             await ast.eval()
         assert ast.sym_table is ast.global_sym_table
         assert not ast.sym_table_stack
 
-        ast.parse("x = 5\nx\n")
+        ast = parse_code(ast, "x = 5\nx\n")
         assert await ast.eval() == 5
-        assert global_ctx.global_sym_table["x"] == 5
+        assert ast.global_sym_table["x"] == 5
 
     await Function.waiter_sync()
     await Function.waiter_stop()
@@ -4668,13 +4648,10 @@ async def test_nested_class_attr_matches_python(hass, name):
     exec(source, expected_ns)  # pylint: disable=exec-used
     expected = expected_ns["res"]
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(source)
+    ast = make_ast(source)
     try:
         await ast.eval()
-        assert global_ctx.global_sym_table["res"] == expected
+        assert ast.global_sym_table["res"] == expected
     finally:
         await Function.waiter_sync()
         await Function.waiter_stop()
@@ -4741,12 +4718,10 @@ async def test_nested_class_prepare_without_keys(hass):
 
     expected_ns: dict = {"NoKeysMeta": NoKeysMeta}
     exec(NESTED_PREPARE_SOURCE, expected_ns)  # pylint: disable=exec-used
-    global_ctx = GlobalContext("test", global_sym_table={"NoKeysMeta": NoKeysMeta}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(NESTED_PREPARE_SOURCE)
+    ast = make_ast(NESTED_PREPARE_SOURCE)
+    ast.global_sym_table["NoKeysMeta"] = NoKeysMeta
     await ast.eval()
-    assert global_ctx.global_sym_table["res"] == expected_ns["res"] == [3, True, [1, 2], True]
+    assert ast.global_sym_table["res"] == expected_ns["res"] == [3, True, [1, 2], True]
 
     await Function.waiter_sync()
     await Function.waiter_stop()
@@ -4799,15 +4774,11 @@ async def test_nested_class_prepare_dict_subclass(hass):
 
     expected_ns: dict = {"CheckNamespaceMeta": CheckNamespaceMeta}
     exec(NESTED_REJECT_SOURCE, expected_ns)  # pylint: disable=exec-used
-    global_ctx = GlobalContext(
-        "test", global_sym_table={"CheckNamespaceMeta": CheckNamespaceMeta}, manager=GlobalContextMgr
-    )
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(NESTED_REJECT_SOURCE)
+    ast = make_ast(NESTED_REJECT_SOURCE)
+    ast.global_sym_table["CheckNamespaceMeta"] = CheckNamespaceMeta
     try:
         await ast.eval()
-        assert global_ctx.global_sym_table["res"] == expected_ns["res"] == "Outer"
+        assert ast.global_sym_table["res"] == expected_ns["res"] == "Outer"
     finally:
         await Function.waiter_sync()
         await Function.waiter_stop()
@@ -4926,12 +4897,9 @@ async def test_generator_expressions_match_python(hass):
     for source in GENEXP_TESTS:
         expected_ns = {}
         exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source)
+        ast = make_ast(source)
         await ast.eval()
-        assert global_ctx.global_sym_table["result"] == expected_ns["result"], source
+        assert ast.global_sym_table["result"] == expected_ns["result"], source
         assert ast.sym_table is ast.global_sym_table and not ast.sym_table_stack, source
 
     await Function.waiter_sync()
@@ -4969,21 +4937,19 @@ async def test_generator_expression_errors(hass):
     State.register_functions()
     TaskFunctions.register_functions()
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
+    ast = make_ast()
     for source in GENEXP_WAIT_TESTS:
-        ast.parse("x = 'keep'\n" + source)
+        ast = parse_code(ast, "x = 'keep'\n" + source)
         with pytest.raises(RuntimeError, match="generator expression element can't wait"):
             await ast.eval()
-        assert "result" not in global_ctx.global_sym_table, source
+        assert "result" not in ast.global_sym_table, source
         assert ast.sym_table is ast.global_sym_table and not ast.sym_table_stack, source
         # the generator's loop variable doesn't replace the module's, and later code runs normally
-        ast.parse("result = [x, sum(x for x in range(4))]")
+        ast = parse_code(ast, "result = [x, sum(x for x in range(4))]")
         await ast.eval()
-        assert global_ctx.global_sym_table.pop("result") == ["keep", 6], source
+        assert ast.global_sym_table.pop("result") == ["keep", 6], source
 
-    ast.parse("task.executor(list, (x for x in range(3)))")
+    ast = parse_code(ast, "task.executor(list, (x for x in range(3)))")
     with pytest.raises(RuntimeError, match="can only be iterated in the event loop"):
         await ast.eval()
 
@@ -5534,10 +5500,7 @@ async def test_class_init_super_match_python(hass, caplog):
             expected_ns = {"pyscript_compile": lambda func: func}
             exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
 
-            global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-            ast = AstEval("test", global_ctx=global_ctx)
-            Function.install_ast_funcs(ast)
-            ast.parse(source + "result\n")
+            ast = make_ast(source + "result\n")
             assert await ast.eval() == expected_ns["result"], source
 
     await Function.waiter_sync()
@@ -5591,10 +5554,7 @@ async def test_property_classmethod_match_python(hass):
     for source in PROPERTY_CLASSMETHOD_SOURCES:
         expected_ns = {"pyscript_compile": lambda func: func}
         exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source + "\nresult\n")
+        ast = make_ast(source + "\nresult\n")
         assert await ast.eval() == expected_ns["result"], source
 
     await Function.waiter_sync()
@@ -5813,10 +5773,7 @@ async def test_property_deleter_match_python(hass):
     for source in PROPERTY_DELETER_SOURCES:
         expected_ns = {"pyscript_compile": lambda func: func}
         exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source + "result\n")
+        ast = make_ast(source + "result\n")
         # a deleter that Python called itself would leave a coroutine that's never awaited
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
@@ -5930,10 +5887,7 @@ async def test_classmethod_super_match_python(hass):
     for source in CLASSMETHOD_SUPER_SOURCES:
         expected_ns = {}
         exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source + "result\n")
+        ast = make_ast(source + "result\n")
         assert await ast.eval() == expected_ns["result"], source
 
     await Function.waiter_sync()
@@ -6404,10 +6358,7 @@ async def test_super_property_match_python(hass):
     for source in SUPER_PROPERTY_SOURCES:
         expected_ns = {"pyscript_compile": lambda func: func}
         exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source + "result\n")
+        ast = make_ast(source + "result\n")
         # a getter that Python called itself would leave a coroutine that's never awaited
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
@@ -6939,12 +6890,9 @@ async def run_tests_compared_with_python(hass, sources):
     for source in sources:
         expected_ns = {}
         exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source)
+        ast = make_ast(source)
         await ast.eval()
-        assert global_ctx.global_sym_table["result"] == expected_ns["result"], source
+        assert ast.global_sym_table["result"] == expected_ns["result"], source
 
     await Function.waiter_sync()
     await Function.waiter_stop()
@@ -9315,12 +9263,9 @@ async def test_stop_iteration_matches_python(hass):
         # code compiled with top level await runs as a coroutine function, like the asyncio REPL
         if inspect.isawaitable(run := FunctionType(code, expected_ns)()):
             await run
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source)
+        ast = make_ast(source)
         await ast.eval()
-        assert global_ctx.global_sym_table["result"] == expected_ns["result"], source
+        assert ast.global_sym_table["result"] == expected_ns["result"], source
 
     await Function.waiter_sync()
     await Function.waiter_stop()
@@ -9495,12 +9440,9 @@ async def test_stop_iteration_limits(hass):
     DecoratorRegistry.init(hass)
 
     for source, expected in STOP_ITERATION_LIMITS:
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source)
+        ast = make_ast(source)
         await ast.eval()
-        assert global_ctx.global_sym_table["result"] == expected, source
+        assert ast.global_sym_table["result"] == expected, source
 
     await Function.waiter_sync()
     await Function.waiter_stop()
@@ -9554,11 +9496,8 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
     State.register_functions()
     TaskFunctions.register_functions()
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
     for source, frame, message in STOP_ITERATION_UNCAUGHT_TESTS:
-        ast.parse(source)
+        ast = make_ast(source)
         # Python only lets a StopIteration out of our async code inside a RuntimeError
         with pytest.raises(RuntimeError, match="coroutine raised StopIteration") as excinfo:
             await ast.eval()
@@ -9570,7 +9509,7 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
         assert "RuntimeError" not in formatted, formatted
 
     # an exception raised while handling it has the StopIteration as its context
-    ast.parse("try:\n    next(iter([]))\nexcept StopIteration:\n    raise ValueError('bad')\n")
+    ast = make_ast("try:\n    next(iter([]))\nexcept StopIteration:\n    raise ValueError('bad')\n")
     with pytest.raises(ValueError, match="bad") as excinfo:
         await ast.eval()
     formatted = "".join(EvalExceptionFormatter(excinfo.value).format())
@@ -9579,8 +9518,8 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
     assert "RuntimeError" not in formatted, formatted
 
     # or as its cause, with the line that raised it
-    ast.parse(
-        "try:\n    raise StopIteration(1)\nexcept StopIteration as exc:\n    raise ValueError('bad') from exc\n"
+    ast = make_ast(
+        "try:\n    raise StopIteration(1)\nexcept StopIteration as exc:\n    raise ValueError('bad') from exc\n",
     )
     with pytest.raises(ValueError, match="bad") as excinfo:
         await ast.eval()
@@ -9592,9 +9531,9 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
     assert "RuntimeError" not in formatted, formatted
 
     # also when another exception was handled in between
-    ast.parse(
+    ast = make_ast(
         "try:\n    raise StopIteration('needle')\nexcept StopIteration as exc:\n    try:\n"
-        "        raise ValueError('inner')\n    except ValueError:\n        raise TypeError('outer') from exc\n"
+        "        raise ValueError('inner')\n    except ValueError:\n        raise TypeError('outer') from exc\n",
     )
     with pytest.raises(TypeError, match="outer") as excinfo:
         await ast.eval()
@@ -9605,9 +9544,9 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
     assert "RuntimeError" not in formatted, formatted
 
     # but not after the handler has finished, a documented limit
-    ast.parse(
+    ast = make_ast(
         "try:\n    raise StopIteration('needle')\nexcept StopIteration as exc:\n    saved = exc\n"
-        "raise ValueError('later') from saved\n"
+        "raise ValueError('later') from saved\n",
     )
     with pytest.raises(ValueError, match="later") as excinfo:
         await ast.eval()
@@ -9617,7 +9556,7 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
     )
 
     # in a generator expression it becomes a RuntimeError, as in Python, with the script lines
-    ast.parse("def boom():\n    raise StopIteration('needle')\n\nlist(boom() for x in [1])\n")
+    ast = make_ast("def boom():\n    raise StopIteration('needle')\n\nlist(boom() for x in [1])\n")
     with pytest.raises(RuntimeError, match="generator raised StopIteration") as excinfo:
         await ast.eval()
     formatted = "".join(EvalExceptionFormatter(excinfo.value).format())
@@ -9630,9 +9569,11 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
 
     # the error that task.create() logs
     caplog.clear()
-    ast.parse("def func(value):\n    raise StopIteration(value)\n\nresult = await task.create(func, 6)\n")
+    ast = make_ast(
+        "def func(value):\n    raise StopIteration(value)\n\nresult = await task.create(func, 6)\n"
+    )
     await ast.eval()
-    assert global_ctx.global_sym_table["result"] is None
+    assert ast.global_sym_table["result"] is None
     assert (
         'File "test.func", line 2, in func\n    raise StopIteration(value)\nStopIteration: 6\n'
         in caplog.text
@@ -10283,12 +10224,9 @@ async def test_special_methods_match_python(hass, caplog):
         for source in SPECIAL_METHOD_SOURCES:
             expected_ns = {"pyscript_compile": lambda func: func}
             exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
-            global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-            ast = AstEval("test", global_ctx=global_ctx)
-            Function.install_ast_funcs(ast)
-            ast.parse(source)
+            ast = make_ast(source)
             await ast.eval()
-            assert global_ctx.global_sym_table["result"] == expected_ns["result"], source
+            assert ast.global_sym_table["result"] == expected_ns["result"], source
             assert ast.sym_table is ast.global_sym_table and not ast.sym_table_stack, source
 
     await Function.waiter_sync()
@@ -10356,23 +10294,22 @@ async def test_special_method_errors(hass):
     State.register_functions()
     TaskFunctions.register_functions()
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
+    ast = make_ast()
     for source in SPECIAL_METHOD_WAIT_TESTS:
-        ast.parse("x = 'keep'\n" + source)
+        ast = parse_code(ast, "x = 'keep'\n" + source)
         with pytest.raises(RuntimeError, match=r"^Slow\.__\w+__\(\) can't wait"):
             await ast.eval()
-        assert "result" not in global_ctx.global_sym_table, source
-        assert global_ctx.global_sym_table.pop("unlocked", True), source
+        assert "result" not in ast.global_sym_table, source
+        assert ast.global_sym_table.pop("unlocked", True), source
         assert ast.sym_table is ast.global_sym_table and not ast.sym_table_stack, source
         # later code runs normally
-        ast.parse("result = [x, sum(x for x in range(4))]")
+        ast = parse_code(ast, "result = [x, sum(x for x in range(4))]")
         await ast.eval()
-        assert global_ctx.global_sym_table.pop("result") == ["keep", 6], source
+        assert ast.global_sym_table.pop("result") == ["keep", 6], source
 
     # __enter__ and __exit__ can wait when pyscript code calls them, and an async method can wait too
-    ast.parse(
+    ast = parse_code(
+        ast,
         """
 class Ctx:
     def __enter__(self):
@@ -10393,13 +10330,14 @@ async def add_one():
 with Sub() as value:
     raise KeyError("suppressed by __exit__")
 result = [value, add_one()]
-"""
+""",
     )
     await ast.eval()
-    assert global_ctx.global_sym_table.pop("result") == ["sub entered", 2]
+    assert ast.global_sym_table.pop("result") == ["sub entered", 2]
 
     # a special method can only run in the event loop's thread
-    ast.parse(
+    ast = parse_code(
+        ast,
         """
 class Money:
     def __init__(self, cents):
@@ -10407,7 +10345,7 @@ class Money:
     def __lt__(self, other):
         return self.cents < other.cents
 task.executor(sorted, [Money(2), Money(1)])
-"""
+""",
     )
     with pytest.raises(
         RuntimeError, match=r"^Money\.__lt__\(\) is a pyscript method, so it can only run in the event loop$"
