@@ -103,8 +103,7 @@ class DecoratorRegistry:
                 kwargs = {}
 
             decorator = know_decorator(args, kwargs)
-            decorator.ast_node = dec_expr
-            decorator.ast_global_ctx = ast_ctx.global_ctx
+            decorator.set_origin(ast_ctx, dec_expr)
             return decorator
 
         return None
@@ -155,6 +154,7 @@ class DecoratorRegistry:
                     dec_kwargs[key] = kwargs[key]
                     found_args.add(key)
             dec = dec_class(dec_args, dec_kwargs)
+            dec.set_origin(ast_ctx)
             dm.add(dec)
 
         unknown_args = set(kwargs.keys()).difference(found_args)
@@ -200,6 +200,7 @@ class WaitUntilDecoratorManager(DecoratorManager):
         if timeout := kwargs.get("timeout"):
             to_dec = DecoratorRegistry._decorators["time_trigger"]
             self.timeout_decorator = to_dec([f"once(now + {timeout}s)"], {})
+            self.timeout_decorator.set_origin(ast_ctx)
             self.add(self.timeout_decorator)
 
     async def dispatch(self, data: DispatchData) -> None:
@@ -335,7 +336,9 @@ class FunctionDecoratorManager(DecoratorManager):
     async def start_call(self, data: DispatchData) -> None:
         """Create a context and invoke the function; an explicit call starts here, without the trigger handlers."""
         action_ast_ctx = AstEval(
-            f"{self.eval_func.global_ctx_name}.{self.eval_func.name}", self.eval_func.global_ctx
+            self.eval_func.global_ctx,
+            self.eval_func.source,
+            name=f"{self.eval_func.global_ctx_name}.{self.eval_func.name}",
         )
         action_ast_ctx.owner_global_ctx = self.owner_global_ctx
         Function.install_ast_funcs(action_ast_ctx)

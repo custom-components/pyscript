@@ -19,7 +19,7 @@ from homeassistant.core import Context, HomeAssistant
 from .eval import AstEval
 
 if TYPE_CHECKING:
-    from .global_ctx import GlobalContext
+    from .source import Source
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -74,14 +74,19 @@ class Decorator(ABC):
     kwargs: dict[str, Any]
     # the decorator in the script, for error locations; None if not created from source (eg: task.wait_until)
     ast_node: ast.AST | None = None
-    # the context whose source has ast_node: a module decorates functions for other scripts too
-    ast_global_ctx: GlobalContext | None = None
+    # the code that has ast_node, which can be a module's: modules decorate functions for scripts too
+    ast_source: Source
 
     @final
     def __init__(self, raw_args: list[Any], raw_kwargs: dict[str, Any]) -> None:
         """Initialize the decorator definition."""
         self.raw_args = raw_args
         self.raw_kwargs = raw_kwargs
+
+    def set_origin(self, ast_ctx: AstEval, node: ast.AST | None = None) -> None:
+        """Remember where the decorator is written: the code that ast_ctx runs now."""
+        self.ast_node = node
+        self.ast_source = ast_ctx.current_source
 
     async def validate(self) -> None:
         """Validate the arguments."""
@@ -204,7 +209,8 @@ class DecoratorManager(ABC):
         try:
             return await coro
         except Exception as exc:
-            self.ast_ctx.raise_at(decorator.ast_node, exc, decorator.ast_global_ctx)
+            # the traceback names the frame after the decorated function
+            self.ast_ctx.raise_at(decorator.ast_node, exc, decorator.ast_source, self.func_name)
 
     async def _stop_decorator(self, decorator: Decorator) -> None:
         try:

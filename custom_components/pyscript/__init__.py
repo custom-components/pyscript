@@ -55,13 +55,12 @@ from .const import (
     WATCHDOG_TASK,
 )
 from .decorator import DecoratorRegistry
-from .eval import AstEval
 from .function import Function
 from .global_ctx import GlobalContext, GlobalContextMgr
-from .jupyter_kernel import Kernel
+from .jupyter_kernel import JupyterAstEval, Kernel
 from .persistence import StatePersistence
 from .requirements import install_requirements
-from .source import FileSource
+from .source import FileSource, Source
 from .state import State, StateVal
 from .stubs.generator import StubsGenerator
 from .task_functions import TaskFunctions
@@ -418,7 +417,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         global_ctx.set_auto_start(True)
         GlobalContextMgr.set(global_ctx_name, global_ctx)
 
-        ast_ctx = AstEval(global_ctx_name, global_ctx)
+        ast_ctx = JupyterAstEval(global_ctx, Source(global_ctx_name, ""))
         Function.install_ast_funcs(ast_ctx)
         bind_address = hass.data[DOMAIN][CONFIG_ENTRY].data.get(CONF_JUPYTER_BIND_ADDRESS)
         kernel = Kernel(call.data, ast_ctx, global_ctx, global_ctx_name, bind_address=bind_address)

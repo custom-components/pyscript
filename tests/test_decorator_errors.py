@@ -74,43 +74,41 @@ def func8():
 
 """)
     # the decorators with syntax errors fail when the script loads
-    await pyscript.wait_exception(SyntaxError, match="invalid syntax (file.hello.func1 @state_trigger()")
+    await pyscript.wait_exception(SyntaxError, match="invalid syntax (@state_trigger()")
     assert (
-        """line 12, in file.hello
+        """hello.py", line 12, in func1
     @state_trigger("z + ")
      ~~~~~~~~~~~~~^^^^^^^^
 """
     ) in caplog.text
     assert (
-        """line 1, in file.hello.func1 @state_trigger()
+        """hello.py [@state_trigger()]", line 1, in <module>
     z +
 """
     ) in caplog.text
 
-    await pyscript.wait_exception(
-        SyntaxError, match="'(' was never closed (file.hello.func2 @event_trigger()"
-    )
+    await pyscript.wait_exception(SyntaxError, match="'(' was never closed (@event_trigger()")
     assert (
-        """line 16, in file.hello
+        """hello.py", line 16, in func2
     @event_trigger("some_event", "func(")
      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
 """
     ) in caplog.text
     assert (
-        """line 1, in file.hello.func2 @event_trigger()
+        """hello.py [@event_trigger()]", line 1, in <module>
     func(
 """
     ) in caplog.text
 
-    await pyscript.wait_exception(SyntaxError, match="invalid syntax (file.hello.func3 @state_active()")
+    await pyscript.wait_exception(SyntaxError, match="invalid syntax (@state_active()")
     assert (
-        """line 21, in file.hello
+        """hello.py", line 21, in func3
     @state_active("z = 1")
      ~~~~~~~~~~~~^^^^^^^^^
 """
     ) in caplog.text
     assert (
-        """line 1, in file.hello.func3 @state_active()
+        """hello.py [@state_active()]", line 1, in <module>
     z = 1
       ^
 SyntaxError: invalid syntax
@@ -127,13 +125,13 @@ SyntaxError: invalid syntax
     hass.states.async_set("pyscript.var1", 0)
     await pyscript.wait_exception(ZeroDivisionError)
     assert (
-        """line 25, in file.hello
+        """hello.py", line 25, in func5
     @state_trigger("1 / int(pyscript.var1)")
      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
 """
     ) in caplog.text
     assert (
-        """line 1, in file.hello.func5 @state_trigger()
+        """hello.py [@state_trigger()]", line 1, in <module>
     1 / int(pyscript.var1)
     ~~^~~~~~~~~~~~~~~~~~~~
 ZeroDivisionError: division by zero"""
@@ -143,13 +141,13 @@ ZeroDivisionError: division by zero"""
     hass.states.async_set("pyscript.var6", 1)
     await pyscript.wait_exception(TypeError)
     assert (
-        """line 30, in file.hello
+        """hello.py", line 30, in func6
     @state_active("1 / pyscript.var6")
      ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
 """
     ) in caplog.text
     assert (
-        """line 1, in file.hello.func6 @state_active()
+        """hello.py [@state_active()]", line 1, in <module>
     1 / pyscript.var6
     ~~^~~~~~~~~~~~~~~
 TypeError: unsupported operand type(s) for /: 'int' and 'StateVal'"""
@@ -159,8 +157,7 @@ TypeError: unsupported operand type(s) for /: 'int' and 'StateVal'"""
     seq_num += 1
     hass.states.async_set("pyscript.var7", 1)
     await pyscript.wait_done(seq_num)
-    # assert "unexpected EOF while parsing (file.hello.func7 state_trigger, line 1)" in caplog.text   # <= 3.9
-    assert "invalid syntax (file.hello.func7 state_trigger, line 1)" in caplog.text
+    assert "invalid syntax (state_trigger, line 1)" in caplog.text
     assert 'can only concatenate str (not "int") to str' in caplog.text
 
     seq_num += 1
@@ -236,13 +233,13 @@ def func2(var_name=None, value=None):
     await pyscript.wait_done(["state", 3, "pyscript.var1", 1])
 
     assert (
-        """line 11, in file.hello
+        """hello.py", line 11, in func1
     @event_trigger("test_event", "1 / int(arg1)")
      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 """
     ) in caplog.text
     assert (
-        """line 1, in file.hello.func1 @event_trigger()
+        """hello.py [@event_trigger()]", line 1, in <module>
     1 / int(arg1)
     ~~^~~~~~~~~~~
 ZeroDivisionError: division by zero"""
@@ -250,13 +247,13 @@ ZeroDivisionError: division by zero"""
     )
 
     assert (
-        """line 18, in file.hello
+        """hello.py", line 18, in func2
     @state_trigger("1 / int(pyscript.var1)")
      ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
 """
     ) in caplog.text
     assert (
-        """line 1, in file.hello.func2 @state_trigger()
+        """hello.py [@state_trigger()]", line 1, in <module>
     1 / int(pyscript.var1)
     ~~^~~~~~~~~~~~~~~~~~~~
 ZeroDivisionError: division by zero"""
@@ -334,7 +331,7 @@ async def test_wait_until_expression_error(pyscript, caplog):
 """
     ) in msg
     assert (
-        """line 1, in file.hello.func1 state_trigger
+        """hello.py [state_trigger]", line 1, in <module>
     pyscript.a / 0
     ~~~~~~~~~~~^~~
 TypeError: unsupported operand type(s) for /: 'NoneType' and 'int'
@@ -347,16 +344,39 @@ async def test_wait_until_expression_syntax_error(pyscript, caplog):
     """A syntax error in a task.wait_until() expression shows the call, then the expression."""
     msg = await wait_until_error(pyscript, caplog, 'task.wait_until(state_trigger="z +")', SyntaxError)
     assert (
-        """line 5, in func1
+        """hello.py", line 5, in func1
     task.wait_until(state_trigger="z +")
     ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
 """
     ) in msg
     assert (
-        """line 1, in file.hello.func1 state_trigger
+        """hello.py [state_trigger]", line 1, in <module>
     z +
 """
     ) in msg
+
+
+@pytest.mark.asyncio
+async def test_wait_until_expression_in_module(pyscript, caplog):
+    """The waiting function's module provides the source for the expression."""
+    pyscript.add_file(
+        "modules/checks.py",
+        """
+def wait():
+    task.wait_until(state_trigger="z +")
+""",
+    )
+    await pyscript.start("""
+import checks
+
+@time_trigger("startup")
+def run():
+    checks.wait()
+""")
+    exc = await pyscript.wait_exception(SyntaxError)
+    assert exc.filename == "state_trigger"
+    msg = next(msg for msg in caplog.messages if "SyntaxError" in msg)
+    assert 'modules/checks.py [state_trigger]", line 1' in msg
 
 
 @pytest.mark.asyncio
@@ -662,6 +682,24 @@ def func1():
 
 
 @pytest.mark.asyncio
+async def test_decorator_error_in_exec(pyscript, caplog):
+    """Point to the decorator inside exec even when its line differs from the script."""
+    await pyscript.start('''
+exec("""
+@state_trigger("z +")
+def run():
+    pass
+""")
+''')
+    await pyscript.wait_exception(SyntaxError)
+    assert (
+        """hello.py [exec()]", line 2, in run
+    @state_trigger("z +")
+     ~~~~~~~~~~~~~^^^^^^^"""
+    ) in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_decorator_error_in_module(pyscript, caplog):
     """An error in a decorator that a module applies points at the decorator in the module."""
     pyscript.add_file(
@@ -683,12 +721,39 @@ def func1():
 """)
     await pyscript.wait_exception(ValueError, match="@state_active: needs at least one trigger decorator")
     assert (
-        """modules/wrappers.py", line 3, in modules.wrappers
+        """modules/wrappers.py", line 3, in func1
     @state_active("pyscript.a == '1'")
      ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
 ValueError: @state_active: needs at least one trigger decorator
 """
     ) in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_trigger_expression_in_module_wrapper(pyscript, caplog):
+    """Both the decorator and its expression originate in the wrapper's module."""
+    pyscript.add_file(
+        "modules/checks.py",
+        """
+def wrap(func):
+    @event_trigger("check", "value / 0")
+    def action():
+        func()
+    return action
+""",
+    )
+    await pyscript.start("""
+import checks
+
+@checks.wrap
+def run():
+    pass
+""")
+    pyscript.hass.bus.async_fire("check", {"value": 1})
+    await pyscript.wait_exception(ZeroDivisionError)
+    msg = next(msg for msg in caplog.messages if "ZeroDivisionError" in msg)
+    assert 'modules/checks.py", line 3, in run' in msg
+    assert 'modules/checks.py [@event_trigger()]", line 1' in msg
 
 
 @pytest.mark.asyncio

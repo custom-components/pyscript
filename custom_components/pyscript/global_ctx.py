@@ -380,11 +380,11 @@ class GlobalContextMgr:
         #
         # create new ast eval context and parse source file
         #
-        ast_ctx = AstEval(global_ctx.get_name(), global_ctx)
+        ast_ctx = AstEval(global_ctx, file)
         Function.install_ast_funcs(ast_ctx)
         global_ctx.file = file
         try:
-            ast_ctx.parse(file.text, filename=file_path)
+            ast_ctx.parse()
             await ast_ctx.eval()
         except Exception as e:
             global_ctx.stop()

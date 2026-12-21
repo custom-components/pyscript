@@ -1,0 +1,154 @@
+"""Test the locations and names of pyscript traceback frames."""
+
+from custom_components.pyscript.const import FOLDER
+from custom_components.pyscript.eval import EvalExceptionFormatter
+
+
+async def test_generator_traceback_in_function(pyscript):
+    """Iterating a generator in a builtin keeps the enclosing function's frame."""
+    await pyscript.start("""
+def compute():
+    return sum(1 / x for x in [0])
+
+compute()
+""")
+    exc = await pyscript.wait_exception(ZeroDivisionError)
+    caller, function = EvalExceptionFormatter(exc).stack
+    assert caller.line == "compute()"
+    assert function.name == "compute"
+
+
+async def test_generator_traceback_from_module(pyscript):
+    """A generator made in a module's function shows the module's code where it's iterated."""
+    pyscript.add_file(
+        "modules/demo.py",
+        """
+def values():
+    return (1 / x for x in [0])
+""",
+    )
+    await pyscript.start("""
+import demo
+result = sum(demo.values())
+""")
+    exc = await pyscript.wait_exception(ZeroDivisionError)
+
+    folder = pyscript.hass.config.path(FOLDER)
+    assert (
+        "".join(EvalExceptionFormatter(exc).format())
+        == f"""\
+  File "{folder}/hello.py", line 3, in <module>
+    result = sum(demo.values())
+  File "{folder}/modules/demo.py", line 3, in values
+    return (1 / x for x in [0])
+            ~~^~~
+ZeroDivisionError: division by zero
+"""
+    )
+
+
+async def test_nested_exec_traceback(pyscript):
+    """Keep each exec frame even when both snippets have the same filename."""
+    script = """exec("exec('1 / 0')")"""
+    await pyscript.start(script)
+    exc = await pyscript.wait_exception(ZeroDivisionError)
+    stack = EvalExceptionFormatter(exc).stack
+    assert [frame.line for frame in stack] == [script, "exec('1 / 0')", "1 / 0"]
+    assert [frame.filename for frame in stack[1:]] == [f"{stack[0].filename} [exec()]"] * 2
+
+
+async def test_exec_bytes_traceback(pyscript):
+    """Show the lines of a byte string decoded with its own encoding."""
+    await pyscript.start(r"""exec(b"# coding: latin-1\n'caf\xe9' / 0")""")
+    exc = await pyscript.wait_exception(TypeError)
+    frame = EvalExceptionFormatter(exc).stack[-1]
+    assert (frame.lineno, frame.line) == (2, "'café' / 0")
+
+
+async def test_eval_syntax_error_in_module(pyscript):
+    """Point to the module's call site and the expression that eval can't parse."""
+    pyscript.add_file(
+        "modules/demo.py",
+        """
+def run(expr):
+    eval(expr)
+""",
+    )
+    await pyscript.start("""
+import demo
+demo.run("1 +")
+""")
+    exc = await pyscript.wait_exception(SyntaxError)
+    caller, module, expression = EvalExceptionFormatter(exc).stack
+    assert caller.filename.endswith("hello.py")
+    assert module.filename.endswith("modules/demo.py")
+    assert module.line == "eval(expr)"
+    assert expression.filename == f"{module.filename} [eval()]"
+    assert expression.name == "<module>"
+    assert expression.line == "1 +"
+    assert expression.lineno == 1
+
+
+async def test_trigger_traceback_across_modules(pyscript, caplog):
+    """Show both module calls and the failing expression in the log."""
+    pyscript.add_file(
+        "modules/report.py",
+        """
+import calc
+
+def update():
+    return calc.average(0)
+""",
+    )
+    pyscript.add_file(
+        "modules/calc.py",
+        """
+def average(count):
+    return round(eval("10 / count"), 2)
+""",
+    )
+    pyscript.add_file(
+        "hello.py",
+        """
+import report
+
+@time_trigger("startup")
+def on_start():
+    report.update()
+""",
+    )
+    await pyscript.start()
+    await pyscript.wait_exception(ZeroDivisionError)
+
+    folder = pyscript.hass.config.path(FOLDER)
+    expected = f"""
+  File "{folder}/hello.py", line 6, in on_start
+    report.update()
+    ~~~~~~~~~~~~~^^
+  File "{folder}/modules/report.py", line 5, in update
+    return calc.average(0)
+           ~~~~~~~~~~~~^^^
+  File "{folder}/modules/calc.py", line 3, in average
+    return round(eval("10 / count"), 2)
+                 ~~~~^^^^^^^^^^^^^^
+  File "{folder}/modules/calc.py [eval()]", line 1, in <module>
+    10 / count
+    ~~~^~~~~~~
+ZeroDivisionError: division by zero
+"""
+    assert expected in caplog.messages
+
+
+async def test_eval_state_value_traceback(hass, pyscript):
+    """A state value runs as code even when its attributes hide the methods of str."""
+    hass.states.async_set("pyscript.code", "1 / 0", {"replace": False})
+    await pyscript.start("eval(pyscript.code)")
+    exc = await pyscript.wait_exception(ZeroDivisionError)
+    assert EvalExceptionFormatter(exc).stack[-1].line == "1 / 0"
+
+
+async def test_eval_bad_list_traceback(pyscript):
+    """An error in the arguments of eval() stays in the script, without pyscript's frames."""
+    await pyscript.start("eval([1])")
+    exc = await pyscript.wait_exception(TypeError)
+    assert [frame.line for frame in EvalExceptionFormatter(exc).stack] == ["eval([1])"]

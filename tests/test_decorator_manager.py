@@ -40,8 +40,10 @@ from custom_components.pyscript.decorators.base import (
 from custom_components.pyscript.function import Function
 import custom_components.pyscript.global_ctx as global_ctx_module
 from custom_components.pyscript.global_ctx import GlobalContext
+from custom_components.pyscript.source import FileSource, StringSource
 from homeassistant.core import Context, HomeAssistant
 
+_SOURCE = FileSource("hello.py", "", 0)
 _MISSING = object()
 _REGISTRY_ATTR = "_decorators"
 _EXPRESSION_ATTR = "_ast_expression"
@@ -76,6 +78,7 @@ class DummyAstCtx:
         """Initialize a dummy AST context."""
         self.name = name
         self.global_ctx = object()
+        self.current_source = _SOURCE
         self.owner_global_ctx = self.global_ctx
         self.logged_exceptions: list[Exception] = []
         self._logger = logging.getLogger(__name__)
@@ -84,7 +87,7 @@ class DummyAstCtx:
         """Return test logger."""
         return self._logger
 
-    def raise_at(self, node, exc, global_ctx=None):
+    def raise_at(self, node, exc, source, func_name):
         """Raise exc, as AstEval.raise_at does."""
         raise exc
 
@@ -216,6 +219,7 @@ class ExpressionTestDecorator(ExpressionDecorator):
     """Decorator used to test ExpressionDecorator behavior."""
 
     name = "expression_test"
+    ast_source = _SOURCE
 
 
 class FailingExpression:
@@ -236,6 +240,7 @@ def make_recording_decorator(
 ) -> RecordingDecorator:
     """Create a RecordingDecorator without overriding Decorator.__init__."""
     decorator = RecordingDecorator([], {})
+    decorator.ast_source = _SOURCE
     decorator.label = label
     decorator.events = events
     decorator.validate_exc = validate_exc
@@ -299,17 +304,17 @@ class FakeAstEvalForExpression:
 
     instances: ClassVar[list["FakeAstEvalForExpression"]] = []
 
-    def __init__(self, name: str, global_ctx: object, local_name: str) -> None:
+    def __init__(self, global_ctx: object, source: StringSource, *, name: str) -> None:
         """Initialize the fake AstEval stub."""
         self.name = name
         self.global_ctx = global_ctx
-        self.local_name = local_name
-        self.parse_calls: list[tuple[str, str]] = []
+        self.source = source
+        self.parse_calls: list[tuple[str | bytes, str]] = []
         self.__class__.instances.append(self)
 
-    def parse(self, expression: str, mode: str) -> None:
+    def parse(self, *, mode: str) -> None:
         """Record parse invocations."""
-        self.parse_calls.append((expression, mode))
+        self.parse_calls.append((self.source.text, mode))
 
 
 class DummyEvalFunc:
@@ -573,9 +578,9 @@ def test_expression_decorator_create_expression_uses_manager_context():
     assert decorator.has_expression() is True
     assert len(FakeAstEvalForExpression.instances) == 1
     ast_eval = FakeAstEvalForExpression.instances[0]
-    assert ast_eval.name == "file.hello.func expression_test"
+    assert ast_eval.name == dm.name
+    assert ast_eval.source.name == "expression_test"
     assert ast_eval.global_ctx is dm.ast_ctx.global_ctx
-    assert ast_eval.local_name == dm.name
     assert ast_eval.parse_calls == [("value > 1", "eval")]
     install_ast_funcs.assert_called_once_with(ast_eval)
 
@@ -595,9 +600,9 @@ def test_expression_decorator_create_expression_formats_function_manager_name():
 
     assert len(FakeAstEvalForExpression.instances) == 1
     ast_eval = FakeAstEvalForExpression.instances[0]
-    assert ast_eval.name == "file.hello.func @expression_test()"
+    assert ast_eval.name == manager.name
+    assert ast_eval.source.name == "@expression_test()"
     assert ast_eval.global_ctx is manager.ast_ctx.global_ctx
-    assert ast_eval.local_name == manager.name
     assert ast_eval.parse_calls == [("value > 1", "eval")]
     install_ast_funcs.assert_called_once_with(ast_eval)
 

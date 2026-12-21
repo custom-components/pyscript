@@ -19,7 +19,7 @@ from custom_components.pyscript.const import CONF_ALLOW_ALL_IMPORTS, CONFIG_ENTR
 from custom_components.pyscript.eval import AstEval, EvalExceptionFormatter
 from custom_components.pyscript.function import Function
 from custom_components.pyscript.global_ctx import GlobalContext, GlobalContextMgr
-from custom_components.pyscript.source import FileSource
+from custom_components.pyscript.source import FileSource, StringSource
 from custom_components.pyscript.state import State, StateVal
 from custom_components.pyscript.task_functions import TaskFunctions
 from homeassistant.core import State as HassState
@@ -970,6 +970,11 @@ state.set("pyscript.var1", 100, attr1=1, attr2=3.5)
     ["eval('1+2')", 3],
     ["x = 5; eval('2 * x')", 10],
     ["x = 5; exec('x = 2 * x'); x", 10],
+    [
+        # a lambda is compiled with the name of the code it's written in, not of the code calling it
+        'exec("def make(): return lambda: 1")\nmake().__code__.co_filename',
+        "exec()",
+    ],
     [
         """
 def f(x, /, y = 5):
@@ -2656,21 +2661,30 @@ async def coro1():
 
 
 def parse_code(parent: AstEval, code: str | list[str]) -> AstEval:
-    """Parse a new snippet in a child interpreter sharing the parent's globals."""
-    ast = AstEval(parent.name, parent.global_ctx)
-    ast.owner_global_ctx = parent.owner_global_ctx
+    """Parse a new snippet in an interpreter sharing the parent's globals."""
+    ast = AstEval(
+        parent.global_ctx,
+        StringSource.from_code(
+            parent.name, "\n".join(code) if isinstance(code, list) else code, origin=parent.current_source
+        ),
+        name=parent.name,
+    )
     Function.install_ast_funcs(ast)
-    ast.parse(code)
+    ast.parse()
     return ast
 
 
 def make_ast(source: str = "", *, global_ctx: GlobalContext | None = None) -> AstEval:
-    """Create a test interpreter and parse its script."""
+    """Create a test interpreter and parse its global context's source."""
     if global_ctx is None:
         global_ctx = GlobalContext("test")
-    ast = AstEval(global_ctx.get_name(), global_ctx)
+        global_ctx.file = FileSource("test", source, 0)
+    else:
+        assert not source
+    assert global_ctx.file is not None
+    ast = AstEval(global_ctx, global_ctx.file)
     Function.install_ast_funcs(ast)
-    ast.parse(source)
+    ast.parse()
     return ast
 
 
@@ -2678,7 +2692,7 @@ async def run_one_test(test_data):
     """Run one interpreter test."""
     source, expect = test_data
     try:
-        ast = make_ast(source)
+        ast = parse_code(make_ast(), source) if isinstance(source, list) else make_ast(source)
         result = await ast.eval({"sym_local": 10}, merge_local=True)
         assert result == expect
     except Exception as exc:
@@ -3119,7 +3133,7 @@ async def test_state_val_global_completions(hass):
     """Test completions of a global holding a StateVal list its entity and virtual attributes."""
     hass.data[DOMAIN] = {CONFIG_ENTRY: MockConfigEntry(domain=DOMAIN, data={CONF_ALLOW_ALL_IMPORTS: False})}
     Function.init(hass)
-    ast = AstEval("test", global_ctx=GlobalContext("test"))
+    ast = make_ast()
     attributes = {"entity_id": ["switch.a"], "order": 1}
     ast.global_sym_table["x"] = StateVal(HassState("group.valves", "on", attributes))
 
@@ -3161,17 +3175,17 @@ async def test_eval_exception_formatter(hass):
 
     module_name = "mod_exc"
     mod = ModuleType(module_name)
-    module_ctx = GlobalContext(module_name, global_sym_table=mod.__dict__)
-    module_ctx.module = mod
-    module_ctx.file = FileSource(f"modules/{module_name}.py", "", 0)
-    module_ast = AstEval(module_name, global_ctx=module_ctx)
-
-    module_ast.parse("""
+    code = """
 def problem():
     return 0/0
-    """)
+"""
+    source = FileSource(f"modules/{module_name}.py", code, 0)
+    module_ctx = GlobalContext(f"modules.{module_name}", global_sym_table=mod.__dict__)
+    module_ctx.file = source
+    module_ctx.module = mod
+    module_ast = make_ast(global_ctx=module_ctx)
     await module_ast.eval()
-    GlobalContextMgr.set("modules.mod_exc", module_ctx)
+    GlobalContextMgr.set(module_ctx.get_name(), module_ctx)
 
     ast = make_ast("""
 from mod_exc import problem
@@ -3189,7 +3203,7 @@ except ZeroDivisionError:
 
     expected_list = [
         """\
-  File "test", line 5, in None
+  File "test", line 5, in <module>
     problem()
     ~~~~~~~^^
 """,
@@ -3200,7 +3214,7 @@ except ZeroDivisionError:
 """,
         "\nDuring handling of the above exception, another exception occurred:\n\n",
         """\
-  File "test", line 7, in None
+  File "test", line 7, in <module>
     unknown_func()
     ^^^^^^^^^^^^
 """,
@@ -4407,19 +4421,20 @@ def run_global_name_test_python(sources):
 async def run_global_name_test(sources):
     """Run the scripts in pyscript and return the last one's result."""
     mod = ModuleType(GLOBAL_MOD_NAME)
-    module_ctx = GlobalContext(GLOBAL_MOD_NAME, global_sym_table=mod.__dict__)
+    module_source = FileSource(f"modules/{GLOBAL_MOD_NAME}.py", GLOBAL_MOD_SOURCE, 0)
+    module_ctx = GlobalContext(f"modules.{GLOBAL_MOD_NAME}", global_sym_table=mod.__dict__)
+    module_ctx.file = module_source
     module_ctx.module = mod
-    module_ctx.file = FileSource(f"modules/{GLOBAL_MOD_NAME}.py", "", 0)
-    module_ast = make_ast(GLOBAL_MOD_SOURCE, global_ctx=module_ctx)
+    module_ast = make_ast(global_ctx=module_ctx)
     await module_ast.eval()
-    GlobalContextMgr.set(f"modules.{GLOBAL_MOD_NAME}", module_ctx)
+    GlobalContextMgr.set(module_ctx.get_name(), module_ctx)
     try:
         for source in sources:
             ast = make_ast(source)
             await ast.eval()
         return ast.global_sym_table["result"]
     finally:
-        GlobalContextMgr.delete(f"modules.{GLOBAL_MOD_NAME}")
+        GlobalContextMgr.delete(module_ctx.name)
 
 
 async def test_global_names_match_python(hass):
@@ -9451,7 +9466,7 @@ async def test_stop_iteration_limits(hass):
 
 
 STOP_ITERATION_UNCAUGHT_TESTS = [
-    ["x = 1\nnext(iter([]))\n", 'File "test", line 2, in None\n    next(iter([]))\n', "StopIteration\n"],
+    ["x = 1\nnext(iter([]))\n", 'File "test", line 2, in <module>\n    next(iter([]))\n', "StopIteration\n"],
     [
         "def func(value):\n    raise StopIteration(value)\n\nfunc(5)\n",
         'File "test", line 2, in func\n    raise StopIteration(value)\n',
@@ -9459,13 +9474,13 @@ STOP_ITERATION_UNCAUGHT_TESTS = [
     ],
     [
         "try:\n    next(iter([]))\nexcept StopIteration:\n    raise\n",
-        'File "test", line 2, in None\n    next(iter([]))\n',
+        'File "test", line 2, in <module>\n    next(iter([]))\n',
         "StopIteration\n",
     ],
     # these make an exception chain that loops back to the StopIteration
     [
         "try:\n    next(iter([]))\nexcept StopIteration as exc:\n    raise exc\n",
-        'File "test", line 4, in None\n    raise exc\n',
+        'File "test", line 4, in <module>\n    raise exc\n',
         "StopIteration\n",
     ],
     [
@@ -9477,7 +9492,7 @@ STOP_ITERATION_UNCAUGHT_TESTS = [
     # from a native function
     [
         "@pyscript_compile\ndef native(value):\n    raise StopIteration(value)\n\nnative(4)\n",
-        'File "test", line 5, in None\n    native(4)\n',
+        'File "test", line 5, in <module>\n    native(4)\n',
         '  File "test", line 3, in native\nStopIteration: 4\n',
     ],
     # from a special method that Python calls
@@ -9514,7 +9529,7 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
     with pytest.raises(ValueError, match="bad") as excinfo:
         await ast.eval()
     formatted = "".join(EvalExceptionFormatter(excinfo.value).format())
-    assert formatted.startswith('  File "test", line 2, in None\n    next(iter([]))\n'), formatted
+    assert formatted.startswith('  File "test", line 2, in <module>\n    next(iter([]))\n'), formatted
     assert "StopIteration\n\nDuring handling of the above exception" in formatted, formatted
     assert "RuntimeError" not in formatted, formatted
 
@@ -9526,7 +9541,7 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
         await ast.eval()
     formatted = "".join(EvalExceptionFormatter(excinfo.value).format())
     assert formatted.startswith(
-        '  File "test", line 2, in None\n    raise StopIteration(1)\nStopIteration: 1\n\n'
+        '  File "test", line 2, in <module>\n    raise StopIteration(1)\nStopIteration: 1\n\n'
     )
     assert "The above exception was the direct cause" in formatted, formatted
     assert "RuntimeError" not in formatted, formatted
@@ -9540,7 +9555,7 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
         await ast.eval()
     formatted = "".join(EvalExceptionFormatter(excinfo.value).format())
     assert formatted.startswith(
-        "  File \"test\", line 2, in None\n    raise StopIteration('needle')\nStopIteration: needle\n\n"
+        "  File \"test\", line 2, in <module>\n    raise StopIteration('needle')\nStopIteration: needle\n\n"
     )
     assert "RuntimeError" not in formatted, formatted
 
@@ -9575,10 +9590,7 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
     )
     await ast.eval()
     assert ast.global_sym_table["result"] is None
-    assert (
-        'File "test.func", line 2, in func\n    raise StopIteration(value)\nStopIteration: 6\n'
-        in caplog.text
-    )
+    assert 'File "test", line 2, in func\n    raise StopIteration(value)\nStopIteration: 6\n' in caplog.text
     assert "RuntimeError" not in caplog.text
 
     await Function.waiter_sync()
