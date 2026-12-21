@@ -3041,7 +3041,7 @@ class EvalExceptionFormatter:
                     ctx = frame.f_locals["self"]
                     if raise_at and (node_ctx := frame.f_locals.get("global_ctx")):
                         self.current_filename = node_ctx.get_file_path() or ctx.filename
-                        self.current_code_list = node_ctx.source.splitlines() if node_ctx.source else None
+                        self.current_code_list = node_ctx.file.text.splitlines() if node_ctx.file else None
                         self.current_func = self.current_func or node_ctx.get_name()
                     if not self.current_filename:
                         self.current_filename = ctx.global_ctx.get_file_path() or ctx.filename
@@ -3083,7 +3083,8 @@ class EvalExceptionFormatter:
         if not self.script_frames:
             # the frames before the first script frame are pyscript's own, which caught the exception
             del self.stack[:]
-        source = ctx.get_global_ctx().source or ""
+        file = ctx.get_global_ctx().file
+        source = file.text if file else ""
         code_list = self.current_code_list or source.splitlines()
         if code_list and self.lineno <= len(code_list):
             codeline = code_list[self.lineno - 1]

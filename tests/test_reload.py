@@ -8,6 +8,7 @@ from mock_open import MockOpen
 import pytest
 
 from custom_components.pyscript.const import DOMAIN, FOLDER
+from custom_components.pyscript.global_ctx import GlobalContextMgr
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.setup import async_setup_component
 
@@ -136,13 +137,11 @@ log.info(f"BOTCH shouldn't load {__name__}")
     with (
         patch("custom_components.pyscript.os.path.isdir", return_value=True),
         patch("custom_components.pyscript.glob.iglob") as mock_glob,
-        patch("custom_components.pyscript.global_ctx.open", mock_open),
-        patch("custom_components.pyscript.open", mock_open),
+        patch("custom_components.pyscript.source.open", mock_open),
         patch("homeassistant.util.yaml.loader.open", mock_open),
         patch("homeassistant.config.load_yaml_config_file", return_value={"pyscript": conf}),
         patch("custom_components.pyscript.watchdog_start", return_value=None),
-        patch("custom_components.pyscript.os.path.getmtime", return_value=1000),
-        patch("custom_components.pyscript.global_ctx.os.path.getmtime", return_value=1000),
+        patch("custom_components.pyscript.source.os.path.getmtime", return_value=1000),
         patch("custom_components.pyscript.global_ctx.os_path_isfile") as mock_isfile,
     ):
         mock_isfile.side_effect = isfile_side_effect
@@ -287,3 +286,12 @@ def shutdown(trigger_time=None):
         # make sure files that shouldn't load were not loaded
         #
         assert "BOTCH shouldn't load" not in caplog.text
+
+        # Moving an app to a package reloads it, even with the same text and mtime.
+        package = f"{conf_dir}/apps/world/__init__.py"
+        file_contents[package] = file_contents.pop(f"{conf_dir}/apps/world.py")
+        mock_open[package].read_data = file_contents[package]
+        caplog.clear()
+        await hass.services.async_call("pyscript", "reload", {}, blocking=True)
+        assert "world global_ctx=apps.world xyz=" in caplog.text
+        assert GlobalContextMgr.get("apps.world").file.name == package

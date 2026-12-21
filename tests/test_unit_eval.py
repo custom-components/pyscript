@@ -19,6 +19,7 @@ from custom_components.pyscript.const import CONF_ALLOW_ALL_IMPORTS, CONFIG_ENTR
 from custom_components.pyscript.eval import AstEval, EvalExceptionFormatter
 from custom_components.pyscript.function import Function
 from custom_components.pyscript.global_ctx import GlobalContext, GlobalContextMgr
+from custom_components.pyscript.source import FileSource
 from custom_components.pyscript.state import State, StateVal
 from custom_components.pyscript.task_functions import TaskFunctions
 from homeassistant.core import State as HassState
@@ -3162,7 +3163,7 @@ async def test_eval_exception_formatter(hass):
     mod = ModuleType(module_name)
     module_ctx = GlobalContext(module_name, global_sym_table=mod.__dict__)
     module_ctx.module = mod
-    module_ctx.file_path = f"modules/{module_name}.py"
+    module_ctx.file = FileSource(f"modules/{module_name}.py", "", 0)
     module_ast = AstEval(module_name, global_ctx=module_ctx)
 
     module_ast.parse("""
@@ -4408,7 +4409,7 @@ async def run_global_name_test(sources):
     mod = ModuleType(GLOBAL_MOD_NAME)
     module_ctx = GlobalContext(GLOBAL_MOD_NAME, global_sym_table=mod.__dict__)
     module_ctx.module = mod
-    module_ctx.file_path = f"modules/{GLOBAL_MOD_NAME}.py"
+    module_ctx.file = FileSource(f"modules/{GLOBAL_MOD_NAME}.py", "", 0)
     module_ast = make_ast(GLOBAL_MOD_SOURCE, global_ctx=module_ctx)
     await module_ast.eval()
     GlobalContextMgr.set(f"modules.{GLOBAL_MOD_NAME}", module_ctx)

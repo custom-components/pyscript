@@ -26,13 +26,11 @@ async def setup_script(hass, notify_q, now, source):
     with (
         patch("custom_components.pyscript.os.path.isdir", return_value=True),
         patch("custom_components.pyscript.glob.iglob", return_value=scripts),
-        patch("custom_components.pyscript.global_ctx.open", mock_open(read_data=source)),
-        patch("custom_components.pyscript.open", mock_open(read_data=source)),
+        patch("custom_components.pyscript.source.open", mock_open(read_data=source)),
         patch("custom_components.pyscript.decorator_abc.dt_now", return_value=now),
         patch("homeassistant.config.load_yaml_config_file", return_value={}),
         patch("custom_components.pyscript.watchdog_start", return_value=None),
-        patch("custom_components.pyscript.os.path.getmtime", return_value=1000),
-        patch("custom_components.pyscript.global_ctx.os.path.getmtime", return_value=1000),
+        patch("custom_components.pyscript.source.os.path.getmtime", return_value=1000),
         patch(
             "custom_components.pyscript.install_requirements",
             return_value=None,
@@ -350,12 +348,10 @@ def demo():
     with (
         patch("custom_components.pyscript.os.path.isdir", return_value=True),
         patch("custom_components.pyscript.glob.iglob", return_value=[script]),
-        patch("custom_components.pyscript.global_ctx.open", mock_open(read_data=source)),
-        patch("custom_components.pyscript.open", mock_open(read_data=source)),
+        patch("custom_components.pyscript.source.open", mock_open(read_data=source)),
         patch("homeassistant.config.load_yaml_config_file", return_value={}),
         patch("custom_components.pyscript.watchdog.observers.Observer", return_value=observer),
-        patch("custom_components.pyscript.os.path.getmtime", side_effect=lambda path: mtime[0]),
-        patch("custom_components.pyscript.global_ctx.os.path.getmtime", side_effect=lambda path: mtime[0]),
+        patch("custom_components.pyscript.source.os.path.getmtime", side_effect=lambda path: mtime[0]),
         patch("custom_components.pyscript.install_requirements", return_value=None),
     ):
         assert await async_setup_component(hass, "pyscript", {DOMAIN: {}})

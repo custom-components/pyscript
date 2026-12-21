@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 import glob
 import ipaddress
 import json
@@ -60,6 +61,7 @@ from .global_ctx import GlobalContext, GlobalContextMgr
 from .jupyter_kernel import Kernel
 from .persistence import StatePersistence
 from .requirements import install_requirements
+from .source import FileSource
 from .state import State, StateVal
 from .stubs.generator import StubsGenerator
 from .task_functions import TaskFunctions
@@ -543,39 +545,25 @@ async def load_scripts(
 ) -> None:
     """Load all python scripts in FOLDER."""
 
-    class SourceFile:
+    @dataclass
+    class ScriptInfo:
         """Class for information about a source file."""
 
-        def __init__(
-            self,
-            global_ctx_name=None,
-            file_path=None,
-            rel_path=None,
-            rel_import_path=None,
-            fq_mod_name=None,
-            check_config=None,
-            app_config=None,
-            source=None,
-            mtime=None,
-            autoload=None,
-        ):
-            self.global_ctx_name = global_ctx_name
-            self.file_path = file_path
-            self.rel_path = rel_path
-            self.rel_import_path = rel_import_path
-            self.fq_mod_name = fq_mod_name
-            self.check_config = check_config
-            self.app_config = app_config
-            self.source = source
-            self.mtime = mtime
-            self.autoload = autoload
-            self.force = False
+        global_ctx_name: str
+        file: FileSource
+        rel_path: str
+        rel_import_path: str | None
+        fq_mod_name: str
+        app_config: dict[str, Any] | None
+        autoload: bool
+        # load it in this pass: it is new or changed, or imports a module being reloaded
+        force: bool = False
 
     pyscript_dir = hass.config.path(FOLDER)
 
     def glob_read_files(
         load_paths: list[tuple[str, str, bool, bool]], apps_config: dict[str, Any] | None
-    ) -> dict[str, SourceFile]:
+    ) -> dict[str, ScriptInfo]:
         """Expand globs and read all the source files."""
         ctx2source = {}
         for path, match, check_config, autoload in load_paths:
@@ -624,23 +612,18 @@ async def load_scripts(
                     app_config = apps_config[app_name]
 
                 try:
-                    with open(this_path, encoding="utf-8") as file_desc:
-                        source = file_desc.read()
-                    mtime = os.path.getmtime(this_path)
+                    file = FileSource.read(this_path)
                 except Exception as exc:
                     _LOGGER.error("load_scripts: skipping %s due to exception %s", this_path, exc)
                     continue
 
-                ctx2source[global_ctx_name] = SourceFile(
+                ctx2source[global_ctx_name] = ScriptInfo(
                     global_ctx_name=global_ctx_name,
-                    file_path=this_path,
+                    file=file,
                     rel_path=rel_path,
                     rel_import_path=rel_import_path,
                     fq_mod_name=fq_mod_name,
-                    check_config=check_config,
                     app_config=app_config,
-                    source=source,
-                    mtime=mtime,
                     autoload=autoload,
                 )
 
@@ -695,15 +678,11 @@ async def load_scripts(
         for global_ctx_name, global_ctx in ctx_all.items():
             if global_ctx_name not in ctx2files:
                 ctx_delete.add(global_ctx_name)
-        # delete all global_ctxs that have changed source or mtime
+        # delete all global_ctxs whose file (path, text or mtime) or app config has changed
         for global_ctx_name, src_info in ctx2files.items():
             if global_ctx_name in ctx_all:
                 ctx = ctx_all[global_ctx_name]
-                if (
-                    src_info.source != ctx.get_source()
-                    or src_info.app_config != ctx.get_app_config()
-                    or src_info.mtime != ctx.get_mtime()
-                ):
+                if src_info.file != ctx.file or src_info.app_config != ctx.get_app_config():
                     ctx_delete.add(global_ctx_name)
                     src_info.force = True
             else:
@@ -798,13 +777,11 @@ async def load_scripts(
             manager=GlobalContextMgr,
             rel_import_path=src_info.rel_import_path,
             app_config=src_info.app_config,
-            source=src_info.source,
-            mtime=src_info.mtime,
         )
         reload = src_info.global_ctx_name in ctx_delete
         try:
             await GlobalContextMgr.load_file(
-                global_ctx, src_info.file_path, source=src_info.source, reload=reload
+                global_ctx, src_info.file.name, file=src_info.file, reload=reload
             )
         except Exception:
-            _LOGGER.error("Failed to load %s", src_info.file_path)
+            _LOGGER.error("Failed to load %s", src_info.file.name)

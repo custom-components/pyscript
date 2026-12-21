@@ -166,12 +166,10 @@ def func15():
     with (
         patch("custom_components.pyscript.os.path.isdir", return_value=True),
         patch("custom_components.pyscript.glob.iglob") as mock_glob,
-        patch("custom_components.pyscript.global_ctx.open", mock_open),
-        patch("custom_components.pyscript.open", mock_open),
+        patch("custom_components.pyscript.source.open", mock_open),
         patch("homeassistant.config.load_yaml_config_file", return_value={"pyscript": conf}),
         patch("custom_components.pyscript.watchdog_start", return_value=None),
-        patch("custom_components.pyscript.os.path.getmtime", return_value=1000),
-        patch("custom_components.pyscript.global_ctx.os.path.getmtime", return_value=1000),
+        patch("custom_components.pyscript.source.os.path.getmtime", return_value=1000),
         patch("custom_components.pyscript.global_ctx.os_path_isfile") as mock_isfile,
     ):
         mock_isfile.side_effect = isfile_side_effect
@@ -284,12 +282,10 @@ def qux():
         for this_patch in (
             patch("custom_components.pyscript.os.path.isdir", return_value=True),
             patch("custom_components.pyscript.glob.iglob", side_effect=glob_side_effect),
-            patch("custom_components.pyscript.global_ctx.open", mock_open),
-            patch("custom_components.pyscript.open", mock_open),
+            patch("custom_components.pyscript.source.open", mock_open),
             patch("homeassistant.config.load_yaml_config_file", return_value={"pyscript": conf}),
             patch("custom_components.pyscript.watchdog_start", return_value=None),
-            patch("custom_components.pyscript.os.path.getmtime", return_value=mtime),
-            patch("custom_components.pyscript.global_ctx.os.path.getmtime", return_value=mtime),
+            patch("custom_components.pyscript.source.os.path.getmtime", return_value=mtime),
             patch("custom_components.pyscript.global_ctx.os_path_isfile", side_effect=isfile_side_effect),
         ):
             stack.enter_context(this_patch)
@@ -399,12 +395,10 @@ def qux():
         for this_patch in (
             patch("custom_components.pyscript.os.path.isdir", return_value=True),
             patch("custom_components.pyscript.glob.iglob", side_effect=glob_side_effect),
-            patch("custom_components.pyscript.global_ctx.open", mock_open),
-            patch("custom_components.pyscript.open", mock_open),
+            patch("custom_components.pyscript.source.open", mock_open),
             patch("homeassistant.config.load_yaml_config_file", return_value={"pyscript": conf}),
             patch("custom_components.pyscript.watchdog_start", return_value=None),
-            patch("custom_components.pyscript.os.path.getmtime", return_value=mtime),
-            patch("custom_components.pyscript.global_ctx.os.path.getmtime", return_value=mtime),
+            patch("custom_components.pyscript.source.os.path.getmtime", return_value=mtime),
             patch("custom_components.pyscript.global_ctx.os_path_isfile", side_effect=isfile_side_effect),
         ):
             stack.enter_context(this_patch)
@@ -562,12 +556,10 @@ from .missing import x
     with (
         patch("custom_components.pyscript.os.path.isdir", return_value=True),
         patch("custom_components.pyscript.glob.iglob", side_effect=glob_side_effect),
-        patch("custom_components.pyscript.global_ctx.open", mock_open),
-        patch("custom_components.pyscript.open", mock_open),
+        patch("custom_components.pyscript.source.open", mock_open),
         patch("homeassistant.config.load_yaml_config_file", return_value={"pyscript": conf}),
         patch("custom_components.pyscript.watchdog_start", return_value=None),
-        patch("custom_components.pyscript.os.path.getmtime", return_value=1000),
-        patch("custom_components.pyscript.global_ctx.os.path.getmtime", return_value=1000),
+        patch("custom_components.pyscript.source.os.path.getmtime", return_value=1000),
         patch("custom_components.pyscript.global_ctx.os_path_isfile", side_effect=isfile_side_effect),
     ):
         assert await async_setup_component(hass, "pyscript", {DOMAIN: conf})
