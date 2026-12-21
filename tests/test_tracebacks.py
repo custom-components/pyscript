@@ -165,7 +165,7 @@ ValueError: bad
 
 
 async def test_trigger_traceback_across_modules(pyscript, caplog):
-    """Show both module calls and the failing expression in the log."""
+    """Show the trigger, both module calls and the failing expression in the log."""
     pyscript.add_file(
         "modules/report.py",
         """
@@ -197,6 +197,9 @@ def on_start():
 
     folder = pyscript.hass.config.path(FOLDER)
     expected = f"""
+  File "{folder}/hello.py", line 4, in on_start
+    @time_trigger("startup")
+     ~~~~~~~~~~~~^^^^^^^^^^^
   File "{folder}/hello.py", line 6, in on_start
     report.update()
     ~~~~~~~~~~~~~^^

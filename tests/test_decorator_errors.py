@@ -396,15 +396,19 @@ TypeError: @state_trigger: not a valid value at 'state_hold'
 
 @pytest.mark.asyncio
 async def test_traceback_starts_in_script(pyscript, caplog):
-    """A traceback starts at the script, not in the pyscript code that caught the exception."""
+    """The first frame points to the trigger that started the failing call."""
     await pyscript.start("""
+@event_trigger("other")
 @time_trigger("startup")
 def func1():
     1 / 0
 """)
     await pyscript.wait_exception(ZeroDivisionError)
     msg = next(rec.getMessage() for rec in caplog.records if "ZeroDivisionError" in rec.getMessage())
-    assert msg.splitlines()[1].endswith('hello.py", line 4, in func1')
+    assert msg.splitlines()[1].endswith('hello.py", line 3, in func1')
+    assert '@time_trigger("startup")' in msg
+    assert "@event_trigger" not in msg
+    assert 'hello.py", line 5, in func1' in msg
 
 
 @pytest.mark.asyncio

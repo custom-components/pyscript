@@ -3072,8 +3072,8 @@ class EvalExceptionFormatter:
                             self.ast_frame(source)
                             break
                     if raise_at:
-                        # an expression of that place may follow, with its own code
-                        current_ctx = self.current_func = None
+                        # an expression of that place or the function it started may follow, in frames of their own
+                        current_ctx = self.current_func = self._last_source = None
                         # skip the internals that raised it, up to the script code that runs there
                         while (
                             current_tb.tb_next and current_tb.tb_next.tb_frame.f_code.co_filename != __file__

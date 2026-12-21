@@ -301,9 +301,9 @@ class FunctionDecoratorManager(DecoratorManager):
                 accepted = {a.arg for a in func_args.args + func_args.kwonlyargs}
                 call_kwargs = {k: v for k, v in data.func_args.items() if k in accepted}
             # start_call() sets call_ast_ctx
-            result = await data.call_ast_ctx.call_func(  # type: ignore[union-attr]
-                self.eval_func, None, **call_kwargs
-            )
+            call = data.call_ast_ctx.call_func(self.eval_func, None, **call_kwargs)  # type: ignore[union-attr]
+            # a traceback starts at the decorator that triggered the call
+            result = await self.await_at(data.trigger, call) if data.trigger else await call
         except asyncio.CancelledError:
             # the call was killed while running; let result handlers answer their callers
             self.logger.debug("Call cancelled for %s", self.name)
