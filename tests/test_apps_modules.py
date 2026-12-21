@@ -626,3 +626,20 @@ def decorated(**kwargs):
 
     loggers = [rec.name for rec in caplog.records if rec.getMessage() == "decorated ran"]
     assert loggers == ["custom_components.pyscript.file.hello.decorated"]
+
+
+async def test_unreadable_module(pyscript):
+    """A failed read must propagate and leave no import or cached module."""
+    await pyscript.start("pass")
+    ctx = GlobalContextMgr.get("file.hello")
+    assert ctx is not None
+    with (
+        patch("custom_components.pyscript.global_ctx.os_path_isfile", return_value=True),
+        patch(
+            "custom_components.pyscript.source.FileSource.read", side_effect=PermissionError("unreadable")
+        ),
+        pytest.raises(PermissionError, match="unreadable"),
+    ):
+        await ctx.module_import("unreadable", 0)
+    assert "modules.unreadable" not in ctx.imports
+    assert GlobalContextMgr.get("modules.unreadable") is None

@@ -779,8 +779,6 @@ async def load_scripts(
         )
         reload = src_info.global_ctx_name in ctx_delete
         try:
-            await GlobalContextMgr.load_file(
-                global_ctx, src_info.file.name, file=src_info.file, reload=reload
-            )
+            await GlobalContextMgr.load_file(global_ctx, src_info.file, reload=reload)
         except Exception:
             _LOGGER.error("Failed to load %s", src_info.file.name)

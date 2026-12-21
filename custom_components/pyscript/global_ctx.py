@@ -244,7 +244,8 @@ class GlobalContext:
             global_ctx.legacy_rel_import_path = path
         global_ctx.set_auto_start(self.auto_start)
         try:
-            await self.manager.load_file(global_ctx, file_path)
+            file = await Function.hass.async_add_executor_job(FileSource.read, file_path)
+            await self.manager.load_file(global_ctx, file)
         except Exception:
             _LOGGER.error(
                 "module_import: failed to load module %s, ctx = %s, path = %s",
@@ -352,25 +353,8 @@ class GlobalContextMgr:
                 return name
 
     @classmethod
-    async def load_file(
-        cls, global_ctx: GlobalContext, file_path: str, file: FileSource | None = None, reload: bool = False
-    ) -> None:
-        """Load, parse and run the given script file."""
-
-        if file is None:
-
-            def read_file(path: str) -> FileSource | None:
-                try:
-                    return FileSource.read(path)
-                except Exception as exc:
-                    _LOGGER.error("%s", exc)
-                    return None
-
-            file = await Function.hass.async_add_executor_job(read_file, file_path)
-
-        if file is None:
-            return
-
+    async def load_file(cls, global_ctx: GlobalContext, file: FileSource, reload: bool = False) -> None:
+        """Parse and run a script or module from a snapshot of its file."""
         ctx_curr = cls.get(global_ctx.get_name())
         if ctx_curr:
             # stop triggers and destroy old global context
@@ -392,4 +376,4 @@ class GlobalContextMgr:
             raise
         cls.set(global_ctx.get_name(), global_ctx)
 
-        _LOGGER.info("%s %s", "Reloaded" if reload else "Loaded", file_path)
+        _LOGGER.info("%s %s", "Reloaded" if reload else "Loaded", file.name)
