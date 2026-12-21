@@ -89,6 +89,81 @@ demo.run("1 +")
     assert expression.lineno == 1
 
 
+async def test_chained_error_in_module(pyscript):
+    """A cause caught in a module's function shows the module's code, not the caller's."""
+    pyscript.add_file(
+        "modules/demo.py",
+        """
+def fail():
+    try:
+        1 / 0
+    except ZeroDivisionError as exc:
+        raise ValueError("bad") from exc
+""",
+    )
+    await pyscript.start("""
+import demo
+demo.fail()
+""")
+    exc = await pyscript.wait_exception(ValueError)
+
+    folder = pyscript.hass.config.path(FOLDER)
+    assert (
+        "".join(EvalExceptionFormatter(exc).format())
+        == f"""\
+  File "{folder}/modules/demo.py", line 4, in fail
+    1 / 0
+    ~~^~~
+ZeroDivisionError: division by zero
+
+The above exception was the direct cause of the following exception:
+
+  File "{folder}/hello.py", line 3, in <module>
+    demo.fail()
+    ~~~~~~~~~^^
+  File "{folder}/modules/demo.py", line 6, in fail
+    raise ValueError("bad") from exc
+ValueError: bad
+"""
+    )
+
+
+async def test_chained_error_returned_from_module(pyscript):
+    """A cause returned by a module's function shows the module's code, not the caller's."""
+    pyscript.add_file(
+        "modules/demo.py",
+        """
+def get():
+    try:
+        1 / 0
+    except ZeroDivisionError as exc:
+        return exc
+""",
+    )
+    await pyscript.start("""
+import demo
+raise ValueError("bad") from demo.get()
+""")
+    exc = await pyscript.wait_exception(ValueError)
+
+    folder = pyscript.hass.config.path(FOLDER)
+    assert (
+        "".join(EvalExceptionFormatter(exc).format())
+        == f"""\
+  File "{folder}/modules/demo.py", line 4, in get
+    1 / 0
+    ~~^~~
+ZeroDivisionError: division by zero
+
+The above exception was the direct cause of the following exception:
+
+  File "{folder}/hello.py", line 3, in <module>
+    raise ValueError("bad") from demo.get()
+ValueError: bad
+"""
+    )
+
+
 async def test_trigger_traceback_across_modules(pyscript, caplog):
     """Show both module calls and the failing expression in the log."""
     pyscript.add_file(

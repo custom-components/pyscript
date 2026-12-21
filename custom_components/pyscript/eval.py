@@ -1523,6 +1523,8 @@ class AstEval:
                 if isinstance(val, EvalStopFlow):
                     return val
         except Exception as err:
+            # where it was caught, for the formatter: the interpreter is unwound by the time it runs
+            formatter_caught_at = self.current_source, self.curr_func  # noqa: F841  # pylint: disable=unused-variable
             # match and bind the StopIteration Python replaced; if nothing matches, raise err unchanged
             visible_err = unwrap_stop_iteration(err)
             for handler in arg.handlers:
@@ -1615,6 +1617,8 @@ class AstEval:
             await self.call_func(exit_func, exit_attr, manager, *sys.exc_info())
             raise
         except Exception as err:  # pylint: disable=broad-exception-caught
+            # where it was caught, for the formatter: the interpreter is unwound by the time it runs
+            formatter_caught_at = self.current_source, self.curr_func  # noqa: F841  # pylint: disable=unused-variable
             # pass __exit__ the StopIteration Python replaced; if it isn't suppressed, raise err unchanged
             exc = unwrap_stop_iteration(err)
             if not await self.call_func(exit_func, exit_attr, manager, type(exc), exc, EXC_TRACEBACK(exc)):
@@ -3012,6 +3016,12 @@ class EvalExceptionFormatter:
                         # The interpreter has already restored the caller's globals.
                         current_ctx = frame.f_locals["ast_ctx"]
                         source = eval_func.source
+                elif code.co_qualname in (AstEval.ast_try.__qualname__, AstEval.with_items.__qualname__):
+                    # a cause's traceback starts at the handler frame, without the EvalFunc.call around it
+                    if current_ctx is None and "formatter_caught_at" in frame.f_locals:
+                        current_ctx = frame.f_locals["self"]
+                        source, func = frame.f_locals["formatter_caught_at"]
+                        self.current_func = func.get_name() if func else None
                 elif code.co_qualname == AstEval.call_func.__qualname__ and self.current_func is None:
                     self.current_func = frame.f_locals.get("func_name", None)
                 elif code.co_qualname == AstEval.parse.__qualname__ and isinstance(self.exc, SyntaxError):
