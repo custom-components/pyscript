@@ -1318,6 +1318,75 @@ def foo(cnt=5):
     ],
     [
         """
+def foo(groups):
+    found = []
+    for name, values in groups:
+        for value in values:
+            if value > 1:
+                break
+        else:
+            continue
+        found.append(name)
+    return found
+foo([["a", [0, 1]], ["b", [1, 2]], ["c", []], ["d", [3]]])
+""",
+        ["b", "d"],
+    ],
+    [
+        """
+out = []
+for i in range(4):
+    for j in range(3 - i):
+        if j == 1:
+            break
+    else:
+        if i == 2:
+            break
+        out.append("not reached")
+    out.append(i)
+[i, out]
+""",
+        [2, [0, 1]],
+    ],
+    [
+        """
+out = []
+i = 0
+while i < 4:
+    i += 1
+    j = 0
+    while j < 3:
+        j += 1
+        if j == i:
+            break
+    else:
+        out.append("else")
+        continue
+    out.append(i)
+out
+""",
+        [1, 2, 3, "else"],
+    ],
+    [
+        """
+out = []
+for i in range(4):
+    j = i
+    while j < 2:
+        j += 1
+        if i == 0:
+            break
+    else:
+        out.append("else")
+        break
+        out.append("not reached")
+    out.append(i)
+[i, out]
+""",
+        [1, [0, "else"]],
+    ],
+    [
+        """
 def foo(cnt):
     sum = 0
     for i in range(cnt):
@@ -2513,6 +2582,8 @@ evalTestsExceptions = [
         ED(SyntaxError, "'break' outside loop"),
     ],
     ["continue", ED(SyntaxError, "'continue' not properly in loop")],
+    ["for i in []: pass\nelse: break", ED(SyntaxError, "'break' outside loop")],
+    ["while 0: pass\nelse: continue", ED(SyntaxError, "'continue' not properly in loop")],
     ["raise", ED(RuntimeError, "No active exception to reraise", end_col_offset=5)],
     ["yield", ED(NotImplementedError, "test: not implemented ast ast_yield", end_col_offset=5)],
     ["task.executor(5)", ED(TypeError, "function 5 is not callable by task.executor", end_col_offset=16)],
