@@ -204,6 +204,27 @@ def f(x):
     ["args = [1, 5, 10]; [6, *args, 15]", [6, 1, 5, 10, 15]],
     ["kw = {'x': 1, 'y': 5}; {**kw}", {"x": 1, "y": 5}],
     ["kw = {'x': 1, 'y': 5}; kw2 = {'z': 10}; {**kw, **kw2}", {"x": 1, "y": 5, "z": 10}],
+    ["kw = {'x': 1, 'y': 5}; [{'y': 0, **kw}, {**kw, 'y': 0}]", [{"x": 1, "y": 5}, {"x": 1, "y": 0}]],
+    [
+        """
+seen = []
+def val(x):
+    seen.append(x)
+    return x
+def func(*args, **kwargs):
+    return [args, kwargs]
+[
+    func(val(1), b=val(2), *[val(3)], **{"c": val(4)}, d=val(5)),
+    {val("a"): val(6), **{val("b"): val(7)}},
+    seen,
+]
+""",
+        [
+            [(1, 3), {"b": 2, "c": 4, "d": 5}],
+            {"a": 6, "b": 7},
+            [1, 3, 2, 4, 5, "a", 6, "b", 7],
+        ],
+    ],
     ["[*iter([1, 2, 3])]", [1, 2, 3]],
     ["{*iter([1, 2, 3])}", {1, 2, 3}],
     ["[x for x in []]", []],
@@ -2621,6 +2642,14 @@ evalTestsExceptions = [
     [
         "def func(a=1):\n    pass\nfunc(1, a=3)",
         ED(TypeError, "func() got multiple values for argument 'a'", lineno=3, end_col_offset=12),
+    ],
+    [
+        "def func(**kwargs):\n    pass\nfunc(a=1, **{'a': 2})",
+        ED(TypeError, "func() got multiple values for keyword argument 'a'", lineno=3, end_col_offset=21),
+    ],
+    [
+        "def func(**kwargs):\n    pass\nfunc(**{'a': 1}, **{'a': 2})",
+        ED(TypeError, "func() got multiple values for keyword argument 'a'", lineno=3, end_col_offset=28),
     ],
     [
         "def func(*a, b):\n    pass\nfunc(1, 2)",
