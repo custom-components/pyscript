@@ -14,7 +14,15 @@ import operator
 import sys
 import time
 import traceback
-from types import CellType, CodeType, FunctionType, MethodType, TracebackType
+from types import (
+    CellType,
+    CodeType,
+    FunctionType,
+    MethodType,
+    TracebackType,
+    prepare_class,
+    resolve_bases,
+)
 from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
 import weakref
 
@@ -1210,14 +1218,14 @@ class AstEval:
 
     async def ast_classdef(self, arg):
         """Evaluate class definition."""
-        bases = [(await self.aeval(base)) for base in arg.bases]
+        orig_bases = tuple(await self.eval_elt_list(arg.bases))
         keywords = {kw.arg: await self.aeval(kw.value) for kw in arg.keywords}
-        metaclass = keywords.pop("metaclass", type(bases[0]) if bases else type)
-
-        if hasattr(metaclass, "__prepare__"):
-            sym_table = metaclass.__prepare__(arg.name, tuple(bases), **keywords)
-        else:
-            sym_table = {}
+        #
+        # as in Python, a base like NamedTuple or Generic[T] is replaced by the classes it stands for,
+        # and the most derived metaclass of all the bases is used (eg, EnumType for (str, Enum))
+        #
+        bases = resolve_bases(orig_bases)
+        metaclass, sym_table, keywords = prepare_class(arg.name, bases, keywords)
         self.sym_table_stack.append(self.sym_table)
         self.sym_table = sym_table
         prev_class_sym_table, self.class_sym_table = self.class_sym_table, sym_table
@@ -1255,8 +1263,12 @@ class AstEval:
             #
             sym_table["__init__evalfunc_wrap__"] = sym_table["__init__"]
             del sym_table["__init__"]
+        if bases is not orig_bases:
+            sym_table["__orig_bases__"] = orig_bases
+            # NamedTuple reads it from here; this is what type() sets for the other classes
+            sym_table.setdefault("__module__", __name__)
         # create the class like any other instance, so a pyscript metaclass __new__ or __init__ is called
-        cls = await self.call_func(metaclass, None, arg.name, tuple(bases), sym_table, **keywords)
+        cls = await self.call_func(metaclass, None, arg.name, bases, sym_table, **keywords)
         if inspect.iscoroutine(cls):
             cls = await cls
         class_cell[0] = cls

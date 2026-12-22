@@ -428,6 +428,95 @@ class HState(Enum):
     ],
     [
         """
+from enum import Enum
+
+class Mode(str, Enum):
+    HEAT = "heat"
+    COOL = "cool"
+
+class Level(int, Enum):
+    LOW = 1
+    HIGH = 2
+
+[Mode.HEAT == "heat", Mode("cool").name, [mode.value for mode in Mode], Level.LOW < Level.HIGH]
+""",
+        [True, "COOL", ["heat", "cool"], True],
+    ],
+    [
+        """
+class Meta(type):
+    pass
+
+class Plain:
+    pass
+
+class WithMeta(metaclass=Meta):
+    pass
+
+class Both(Plain, WithMeta):
+    pass
+
+bases = [Plain, WithMeta]
+class Star(*bases):
+    pass
+
+[type(Both) is Meta, type(Star) is Meta, Star.__bases__ == (Plain, WithMeta)]
+""",
+        [True, True, True],
+    ],
+    [
+        """
+from typing import NamedTuple
+
+class Reading(NamedTuple):
+    entity: str
+    value: float = 0.5
+
+    def label(self):
+        return f"{self.entity}={self.value}"
+
+r = Reading("sensor.t")
+[r == ("sensor.t", 0.5), r._fields, r.label(), r._replace(value=2).label()]
+""",
+        [True, ("entity", "value"), "sensor.t=0.5", "sensor.t=2"],
+    ],
+    [
+        """
+from typing import TypedDict
+
+class Options(TypedDict, total=False):
+    delay: int
+
+[Options(delay=5), Options.__total__, list(Options.__annotations__)]
+""",
+        [{"delay": 5}, False, ["delay"]],
+    ],
+    [
+        """
+from typing import Generic, TypeVar
+
+T = TypeVar("T")
+
+class Box(Generic[T]):
+    def __init__(self, value):
+        self.value = value
+
+class Names(list[str]):
+    def joined(self):
+        return "+".join(self)
+
+[
+    Box(3).value,
+    Box.__orig_bases__ == (Generic[T],),
+    Box.__parameters__ == (T,),
+    Names(["a", "b"]).joined(),
+    Names.__bases__,
+]
+""",
+        [3, True, True, "a+b", (list,)],
+    ],
+    [
+        """
 class Device:
     def greet(self, name):
         return f"hi {name} from {self.__class__.__name__}"
