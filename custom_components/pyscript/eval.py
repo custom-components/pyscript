@@ -4,6 +4,7 @@ import ast
 import asyncio
 import builtins
 from collections.abc import Iterator, MutableMapping
+import contextlib
 import copy
 import functools
 import importlib
@@ -23,7 +24,7 @@ from types import (
     prepare_class,
     resolve_bases,
 )
-from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
+from typing import TYPE_CHECKING, Any, ClassVar, NoReturn, get_origin
 import weakref
 
 from .const import (
@@ -2511,6 +2512,18 @@ class AstEval:
                 return await method.call(self, *args, **kwargs)
         if func is super and not args and not kwargs:
             return super(*self.super_args())
+        origin = get_origin(func)
+        if inspect.isclass(origin) and (
+            self.class_init(origin.__mro__) is not None or is_pyscript_func(origin.__new__)
+        ):
+            #
+            # eg, Box[int](): Python would call the class itself, without our __init__ or __new__,
+            # so create the instance here, and then set __orig_class__ as Python does
+            #
+            inst = await self.call_func(origin, func_name, *args, **kwargs)
+            with contextlib.suppress(Exception):
+                inst.__orig_class__ = func
+            return inst
         if inspect.isclass(func):
             init_func = self.class_init(func.__mro__)
             new_func = func.__new__

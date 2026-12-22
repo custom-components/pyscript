@@ -517,6 +517,48 @@ class Names(list[str]):
     ],
     [
         """
+from typing import Generic, TypeVar
+
+T = TypeVar("T")
+
+class Box(Generic[T]):
+    def __init__(self, value=7):
+        self.value = value
+
+class SubBox(Box[T]):
+    pass
+
+class NewBox(Generic[T]):
+    def __new__(cls, value=7):
+        self = super().__new__(cls)
+        self.value = value
+        return self
+
+class SlotBox(Generic[T]):
+    __slots__ = ("value",)
+
+    def __init__(self, value):
+        self.value = value
+
+class Names(list[T]):
+    def __init__(self, *names):
+        super().__init__(names)
+
+IntBox = Box[int]
+boxes = [Box[int](3), IntBox(value=4), IntBox(), SubBox[int](5), NewBox[int](6), NewBox[int](), SlotBox[int](8)]
+[
+    [box.value for box in boxes],
+    [type(box) for box in boxes] == [Box, Box, Box, SubBox, NewBox, NewBox, SlotBox],
+    [box.__orig_class__ for box in boxes[:-1]]
+    == [Box[int], Box[int], Box[int], SubBox[int], NewBox[int], NewBox[int]],
+    hasattr(boxes[-1], "__orig_class__"),
+    Names[str]("a", "b"),
+]
+""",
+        [[3, 4, 7, 5, 6, 7, 8], True, True, False, ["a", "b"]],
+    ],
+    [
+        """
 class Device:
     def greet(self, name):
         return f"hi {name} from {self.__class__.__name__}"
