@@ -9,7 +9,7 @@ mypy==2.4.1
 pre-commit==3.7.1
 pytest==9.0.3
 pytest-cov==7.1.0
-pytest-homeassistant==2026.11.0
+pytest-homeassistant[bluetooth]==2026.11.0
 ruff==0.15.12
 pylint==3.3.4
 pylint-strict-informational==0.1
