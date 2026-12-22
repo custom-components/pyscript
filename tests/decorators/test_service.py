@@ -385,6 +385,15 @@ def needs_level(level, *, unit, trigger_type, context, **kwargs):
         with pytest.raises(vol.Invalid, match="not a valid option"):
             await hass.services.async_call("pyscript", "set_level", {name: "x"}, blocking=True)
 
+    # with **kwargs the call accepts them, but its own values win
+    await hass.services.async_call(
+        "pyscript",
+        "needs_level",
+        {"level": 6, "unit": "%", "trigger_type": "state", "context": "fake"},
+        blocking=True,
+    )
+    await pyscript.wait_done([6, "%", "service", "Context"])
+
 
 @pytest.mark.asyncio
 async def test_service_ignores_active_decorators(pyscript, hass):

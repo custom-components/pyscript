@@ -1437,7 +1437,8 @@ The function is called with keyword parameters set to the service call parameter
 ``trigger_type`` is set to ``"service"``. As with other Home Assistant services, a call with a
 parameter the function doesn't declare, or without a parameter that has no default value, fails
 before the function runs, so a typo in a parameter name isn't silently ignored. Use the
-``**kwargs`` argument declaration to accept any parameters.
+``**kwargs`` argument declaration to accept any parameters. ``trigger_type``
+and ``context`` always come from the call itself, even if the caller passes them too.
 
 The service description appears in the Actions tab of the Developer Tools page. By default, it
 comes from the ``doc_string`` (the string immediately after the function declaration). Pass
