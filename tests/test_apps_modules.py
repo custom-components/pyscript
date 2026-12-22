@@ -600,6 +600,42 @@ from .missing import x
 
 
 @pytest.mark.asyncio
+async def test_from_package_import_submodule(pyscript):
+    """A submodule of a pyscript package can be imported with from, as in Python."""
+    pyscript.add_files(
+        {
+            "modules/pkg/__init__.py": "VALUE = 1",
+            "modules/pkg/sub.py": """
+def name():
+    return __name__
+""",
+            "modules/pkg/inner/__init__.py": "",
+            "modules/pkg/inner/leaf.py": """
+def name():
+    return __name__
+""",
+            "hello.py": """
+from pkg import VALUE, sub, inner as pkg_inner
+from pkg.inner import leaf as inner_leaf
+
+try:
+    from pkg import missing
+except ImportError as exc:
+    error = str(exc).split(" (")[0]
+
+@time_trigger("startup")
+def startup():
+    pyscript.done = [VALUE, sub.name(), pkg_inner.__name__, inner_leaf.name(), error]
+""",
+        }
+    )
+    await pyscript.start()
+    await pyscript.wait_done(
+        [1, "pkg.sub", "pkg.inner", "pkg.inner.leaf", "cannot import name 'missing' from 'pkg'"]
+    )
+
+
+@pytest.mark.asyncio
 async def test_decorator_from_module_keeps_script_logger(pyscript, caplog):
     """A function wrapped by a decorator from a module logs under the script that defines it."""
     pyscript.add_files(
