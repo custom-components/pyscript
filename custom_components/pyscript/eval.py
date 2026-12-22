@@ -1646,7 +1646,7 @@ class AstEval:
 
     async def recurse_assign(self, lhs, val):
         """Recursive assignment."""
-        if isinstance(lhs, ast.Tuple):
+        if isinstance(lhs, (ast.Tuple, ast.List)):
             try:
                 vals_iter = iter(val)
             except TypeError:
@@ -1671,11 +1671,7 @@ class AstEval:
             for lhs_elt in lhs.elts:
                 if isinstance(lhs_elt, ast.Starred):
                     star_len = len(vals) - len(lhs.elts) + 1
-                    star_name = lhs_elt.value.id
-                    await self.recurse_assign(
-                        ast.Name(id=star_name, ctx=ast.Store()),
-                        vals[val_idx : val_idx + star_len],
-                    )
+                    await self.recurse_assign(lhs_elt.value, vals[val_idx : val_idx + star_len])
                     val_idx += star_len
                 else:
                     await self.recurse_assign(lhs_elt, vals[val_idx])
@@ -1807,7 +1803,9 @@ class AstEval:
     async def ast_delete(self, arg):
         """Execute del statement."""
         for arg1 in arg.targets:
-            if isinstance(arg1, ast.Subscript):
+            if isinstance(arg1, (ast.Tuple, ast.List)):
+                await self.ast_delete(ast.Delete(targets=arg1.elts))
+            elif isinstance(arg1, ast.Subscript):
                 var = await self.aeval(arg1.value)
                 del var[await self.aeval(arg1.slice)]
             elif isinstance(arg1, ast.Name):
@@ -2598,12 +2596,11 @@ class AstEval:
     async def get_target_names(self, lhs):
         """Recursively find all the target names mentioned in the AST tree."""
         names = set()
-        if isinstance(lhs, ast.Tuple):
+        if isinstance(lhs, (ast.Tuple, ast.List)):
             for lhs_elt in lhs.elts:
-                if isinstance(lhs_elt, ast.Starred):
-                    names.add(lhs_elt.value.id)
-                else:
-                    names = names.union(await self.get_target_names(lhs_elt))
+                names = names.union(await self.get_target_names(lhs_elt))
+        elif isinstance(lhs, ast.Starred):
+            names = await self.get_target_names(lhs.value)
         elif isinstance(lhs, ast.Attribute):
             var_name = await self.ast_attribute_collapse(lhs, check_undef=False)
             if isinstance(var_name, str):
@@ -2738,8 +2735,11 @@ class AstEval:
                 names.update(name for name in comp_names if name.split(".", 1)[0] not in loop_names)
                 return
             elif cls_name == "Delete":
-                for arg1 in arg.targets:
-                    if isinstance(arg1, ast.Name):
+                targets = list(arg.targets)
+                for arg1 in targets:
+                    if isinstance(arg1, (ast.Tuple, ast.List)):
+                        targets.extend(arg1.elts)
+                    elif isinstance(arg1, ast.Name):
                         local_names.add(arg1.id)
         for child in ast.iter_child_nodes(arg):
             await self.get_names_set(child, names, nonlocal_names, global_names, local_names, inner_free)

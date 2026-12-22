@@ -264,6 +264,32 @@ def f(x):
     ["a, *y, w, z = range(3); [a, y, w, z]", [0, [], 1, 2]],
     ["a, *y, w, z = range(4); [a, y, w, z]", [0, [1], 2, 3]],
     ["a, *y, w, z = range(6); [a, y, w, z]", [0, [1, 2, 3], 4, 5]],
+    ["[x, y] = (1, 2); [x, y]", [1, 2]],
+    ["[x, [y, *z]] = (1, (2, 3, 4)); [x, y, z]", [1, 2, [3, 4]]],
+    ["z = {}; x, *z['rest'] = (1, 2, 3); [x, z]", [1, {"rest": [2, 3]}]],
+    ["s = 0\nfor [x, y] in [(1, 2), (3, 4)]:\n    s += x * y\ns", 14],
+    ["x = 5; [[x + y for [x, y] in [(1, 2), (3, 4)]], x]", [[3, 7], 5]],
+    ["x = y = z = 1; del (x, [y]), z; [n in globals() for n in ['x', 'y', 'z']]", [False, False, False]],
+    [
+        """
+class Point:
+    pass
+
+x = "global"
+def func():
+    p = Point()
+    [x, *p.rest] = (1, 2, 3)
+    y = x
+    del [x]
+    try:
+        x
+    except UnboundLocalError:
+        return [y, p.rest]
+
+[func(), x]
+""",
+        [[1, [2, 3]], "global"],
+    ],
     ["x = [0, 1]; i = 0; i, x[i] = 1, 2; [i, x]", [1, [0, 2]]],
     ["d = {'x': 123}; d['x'] += 10; d", {"x": 133}],
     ["d = [20, 30]; d[1] += 10; d", [20, 40]],
