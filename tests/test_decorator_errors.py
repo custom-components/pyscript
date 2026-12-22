@@ -361,15 +361,15 @@ async def test_wait_until_expression_syntax_error(pyscript, caplog):
 
 @pytest.mark.asyncio
 async def test_wait_until_argument_error(pyscript, caplog):
-    """An argument error in task.wait_until() shows the call and names the argument."""
+    """An argument error in task.wait_until() points at the argument."""
     msg = await wait_until_error(
         pyscript, caplog, 'task.wait_until(state_trigger="pyscript.a", state_hold=-1)', TypeError
     )
     assert (
         """line 5, in func1
     task.wait_until(state_trigger="pyscript.a", state_hold=-1)
-    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-TypeError: @state_trigger: not a valid value at 'state_hold'
+                                                ^^^^^^^^^^^^^
+TypeError: @state_trigger: not a valid value
 """
     ) in msg
 
