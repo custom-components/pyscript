@@ -3,6 +3,7 @@
 from ast import literal_eval
 import asyncio
 from datetime import datetime as dt
+import logging
 from unittest.mock import mock_open, patch
 
 import pytest
@@ -10,6 +11,7 @@ import pytest
 from custom_components.pyscript import decorator_abc
 from custom_components.pyscript.const import DOMAIN
 from custom_components.pyscript.function import Function
+from custom_components.pyscript.global_ctx import GlobalContextMgr
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_STATE_CHANGED
 from homeassistant.setup import async_setup_component
 
@@ -255,3 +257,47 @@ except TypeError as exc:
     hass.states.async_set("pyscript.door", "open")
     await pyscript.wait_done("door_kwargs open")
     await pyscript.wait_exception(TypeError, match="door_changed() got an unexpected keyword argument")
+
+
+@pytest.mark.asyncio
+async def test_trigger_redefined_or_deleted_before_start(pyscript, hass, caplog):
+    """Unstarted triggers replaced or removed before startup are dropped with a warning."""
+    with caplog.at_level(logging.WARNING):
+        await pyscript.start("""
+@state_trigger("pyscript.flag == '1'")
+def dup_func():
+    pyscript.done = "old"
+
+
+@state_trigger("pyscript.flag == '1'")
+def dup_func():
+    pyscript.done = "new"
+
+
+@state_trigger("pyscript.flag == '1'")
+def deleted_func():
+    pyscript.done = "deleted"
+
+
+del deleted_func
+
+
+@state_trigger("pyscript.flag == '1'")
+def reassigned_func():
+    pyscript.done = "reassigned"
+
+
+reassigned_func = 1
+""")
+
+    ctx = GlobalContextMgr.get("file.hello")
+    assert len(ctx.dms) == 1
+    assert ctx.dms_delay_start == set()
+    assert "function 'dup_func'" in caplog.text
+    assert "function 'deleted_func'" in caplog.text
+    assert "function 'reassigned_func'" in caplog.text
+    assert caplog.text.count("was redefined or deleted before its triggers started") == 3
+
+    hass.states.async_set("pyscript.flag", "1")
+    await hass.async_block_till_done()
+    assert await pyscript.wait_done() == "new"
