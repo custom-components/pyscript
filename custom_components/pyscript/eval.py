@@ -2836,6 +2836,22 @@ class AstEval:
         self.ast = None
         source = self.source
         self.ast = ast.parse(source.text, filename=source.name, mode=mode)
+        self.warn_duplicate_functions()
+
+    def warn_duplicate_functions(self) -> None:
+        """Warn when a top-level function definition is repeated."""
+        seen: dict[str, int] = {}
+        for node in self.ast.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if node.name in seen:
+                    self.get_logger().warning(
+                        "Function %s at line %d overrides definition at line %d",
+                        node.name,
+                        node.lineno,
+                        seen[node.name],
+                    )
+                else:
+                    seen[node.name] = node.lineno
 
     def raise_at(
         self, node: ast.AST | None, exc: BaseException, source: Source | None, func_name: str
