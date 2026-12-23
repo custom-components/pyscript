@@ -188,21 +188,21 @@ class GlobalContext:
             if self.rel_import_path is None:
                 raise ImportError("attempted relative import with no known parent package")
 
-            def base_path(path: str) -> str:
+            def base_path(path: str) -> str | None:
                 path = path.removesuffix("/__init__")
                 for _ in range(import_level - 1):
                     path = os.path.dirname(path)
                     if path.find("/") < 0:
-                        raise ImportError("attempted relative import above parent package")
+                        return None  # above the parent package
                 return path
 
             path = base_path(self.rel_import_path)
-            file_paths = candidates(path)
-            try:
-                legacy_path = base_path(self.legacy_rel_import_path or self.rel_import_path)
-            except ImportError:
-                legacy_path = path
-            if legacy_path != path:
+            legacy_path = base_path(self.legacy_rel_import_path or self.rel_import_path)
+            if path is None and legacy_path is None:
+                raise ImportError("attempted relative import above parent package")
+            if path is not None:
+                file_paths = candidates(path)
+            if legacy_path is not None and legacy_path != path:
                 legacy_file_paths = candidates(legacy_path)
 
         else:

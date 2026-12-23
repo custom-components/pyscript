@@ -794,17 +794,22 @@ except ImportError as exc:
     error = str(exc)
 """,
             "apps/myapp/__init__.py": """
-from myapp.sub import new, old
+from myapp.sub import new, old, above, error
 from pkg.sub.mod import near, helper
 import plain
 
 @time_trigger("startup")
 def startup():
-    pyscript.done = [near, helper, plain.error, new, old]
+    pyscript.done = [near, helper, plain.error, new, old, above, error]
 """,
             "apps/myapp/sub.py": """
 from .helper import VALUE as new
 from .legacy import VALUE as old
+from ..helper import VALUE as above
+try:
+    from ...helper import VALUE
+except ImportError as exc:
+    error = str(exc)
 """,
             "apps/myapp/helper.py": "VALUE = 'myapp.helper'",
             "apps/myapp/sub/legacy.py": "VALUE = 'myapp.sub.legacy'",
@@ -818,9 +823,13 @@ from .legacy import VALUE as old
             "attempted relative import with no known parent package",
             "myapp.helper",
             "myapp.sub.legacy",
+            "myapp.helper",
+            "attempted relative import above parent package",
         ]
     )
     warnings = [rec.getMessage() for rec in caplog.records if "only with the old rules" in rec.getMessage()]
-    assert len(warnings) == 1
+    assert len(warnings) == 2
     assert warnings[0].startswith("apps.myapp.sub: the relative import .legacy was found only")
     assert warnings[0].endswith("so write it as .sub.legacy")
+    assert warnings[1].startswith("apps.myapp.sub: the relative import ..helper was found only")
+    assert warnings[1].endswith("so write it as .helper")
