@@ -19,6 +19,7 @@ from custom_components.pyscript.const import CONF_ALLOW_ALL_IMPORTS, CONFIG_ENTR
 from custom_components.pyscript.eval import AstEval, EvalExceptionFormatter
 from custom_components.pyscript.function import Function
 from custom_components.pyscript.global_ctx import GlobalContext, GlobalContextMgr
+from custom_components.pyscript.source import FileSource, StringSource
 from custom_components.pyscript.state import State, StateVal
 from custom_components.pyscript.task_functions import TaskFunctions
 from homeassistant.core import State as HassState
@@ -204,6 +205,39 @@ def f(x):
     ["args = [1, 5, 10]; [6, *args, 15]", [6, 1, 5, 10, 15]],
     ["kw = {'x': 1, 'y': 5}; {**kw}", {"x": 1, "y": 5}],
     ["kw = {'x': 1, 'y': 5}; kw2 = {'z': 10}; {**kw, **kw2}", {"x": 1, "y": 5, "z": 10}],
+    ["kw = {'x': 1, 'y': 5}; [{'y': 0, **kw}, {**kw, 'y': 0}]", [{"x": 1, "y": 5}, {"x": 1, "y": 0}]],
+    [
+        """
+seen = []
+def val(x):
+    seen.append(x)
+    return x
+def func(*args, **kwargs):
+    return [args, kwargs]
+[
+    func(val(1), b=val(2), *[val(3)], **{"c": val(4)}, d=val(5)),
+    {val("a"): val(6), **{val("b"): val(7)}},
+    seen,
+]
+""",
+        [
+            [(1, 3), {"b": 2, "c": 4, "d": 5}],
+            {"a": 6, "b": 7},
+            [1, 3, 2, 4, 5, "a", 6, "b", 7],
+        ],
+    ],
+    [
+        """
+items = [1]
+def add():
+    items.append(len(items) + 1)
+    return 0
+def func(*args, **kwargs):
+    return args
+[func(*items, a=add()), func(0, *items, a=add()), func(*items, **{"a": add()})]
+""",
+        [(1, 2), (0, 1, 2), (1, 2, 3, 4)],
+    ],
     ["[*iter([1, 2, 3])]", [1, 2, 3]],
     ["{*iter([1, 2, 3])}", {1, 2, 3}],
     ["[x for x in []]", []],
@@ -264,6 +298,48 @@ def f(x):
     ["a, *y, w, z = range(3); [a, y, w, z]", [0, [], 1, 2]],
     ["a, *y, w, z = range(4); [a, y, w, z]", [0, [1], 2, 3]],
     ["a, *y, w, z = range(6); [a, y, w, z]", [0, [1, 2, 3], 4, 5]],
+    ["[x, y] = (1, 2); [x, y]", [1, 2]],
+    ["[x, [y, *z]] = (1, (2, 3, 4)); [x, y, z]", [1, 2, [3, 4]]],
+    ["z = {}; x, *z['rest'] = (1, 2, 3); [x, z]", [1, {"rest": [2, 3]}]],
+    ["s = 0\nfor [x, y] in [(1, 2), (3, 4)]:\n    s += x * y\ns", 14],
+    [
+        """
+res = []
+vals = iter(range(8))
+try:
+    [x, y] = vals
+except ValueError as err:
+    res.append(str(err))
+try:
+    x, y = vals
+except ValueError as err:
+    res.append(str(err))
+res + list(vals)
+""",
+        ["too many values to unpack (expected 2)", "too many values to unpack (expected 2)", 6, 7],
+    ],
+    ["x = 5; [[x + y for [x, y] in [(1, 2), (3, 4)]], x]", [[3, 7], 5]],
+    ["x = y = z = 1; del (x, [y]), z; [n in globals() for n in ['x', 'y', 'z']]", [False, False, False]],
+    [
+        """
+class Point:
+    pass
+
+x = "global"
+def func():
+    p = Point()
+    [x, *p.rest] = (1, 2, 3)
+    y = x
+    del [x]
+    try:
+        x
+    except UnboundLocalError:
+        return [y, p.rest]
+
+[func(), x]
+""",
+        [[1, [2, 3]], "global"],
+    ],
     ["x = [0, 1]; i = 0; i, x[i] = 1, 2; [i, x]", [1, [0, 2]]],
     ["d = {'x': 123}; d['x'] += 10; d", {"x": 133}],
     ["d = [20, 30]; d[1] += 10; d", [20, 40]],
@@ -425,6 +501,173 @@ class HState(Enum):
 [HState.HOME.name_and_value(), HState.AWAY.name_and_value()]
 """,
         ["HOME:home", "AWAY:away"],
+    ],
+    [
+        """
+from dataclasses import dataclass
+from enum import Enum
+
+class Valve:
+    '''A valve.
+
+    It opens and closes.
+    '''
+    short = __doc__.split(".")[0]
+
+class SubValve(Valve):
+    'not a docstring' and None
+
+class State(Enum):
+    '''The state of a valve.'''
+    OPEN = 1
+
+@dataclass
+class Setting:
+    '''One setting.'''
+    level: int
+
+[Valve.__doc__, Valve.short, SubValve.__doc__, State.__doc__, State.OPEN.value, Setting.__doc__, Setting(5).level]
+""",
+        [
+            "A valve.\n\nIt opens and closes.",
+            "A valve",
+            None,
+            "The state of a valve.",
+            1,
+            "One setting.",
+            5,
+        ],
+    ],
+    [
+        """
+from enum import Enum
+
+class Mode(str, Enum):
+    HEAT = "heat"
+    COOL = "cool"
+
+class Level(int, Enum):
+    LOW = 1
+    HIGH = 2
+
+[Mode.HEAT == "heat", Mode("cool").name, [mode.value for mode in Mode], Level.LOW < Level.HIGH]
+""",
+        [True, "COOL", ["heat", "cool"], True],
+    ],
+    [
+        """
+class Meta(type):
+    pass
+
+class Plain:
+    pass
+
+class WithMeta(metaclass=Meta):
+    pass
+
+class Both(Plain, WithMeta):
+    pass
+
+bases = [Plain, WithMeta]
+class Star(*bases):
+    pass
+
+[type(Both) is Meta, type(Star) is Meta, Star.__bases__ == (Plain, WithMeta)]
+""",
+        [True, True, True],
+    ],
+    [
+        """
+from typing import NamedTuple
+
+class Reading(NamedTuple):
+    entity: str
+    value: float = 0.5
+
+    def label(self):
+        return f"{self.entity}={self.value}"
+
+r = Reading("sensor.t")
+[r == ("sensor.t", 0.5), r._fields, r.label(), r._replace(value=2).label()]
+""",
+        [True, ("entity", "value"), "sensor.t=0.5", "sensor.t=2"],
+    ],
+    [
+        """
+from typing import TypedDict
+
+class Options(TypedDict, total=False):
+    delay: int
+
+[Options(delay=5), Options.__total__, list(Options.__annotations__)]
+""",
+        [{"delay": 5}, False, ["delay"]],
+    ],
+    [
+        """
+from typing import Generic, TypeVar
+
+T = TypeVar("T")
+
+class Box(Generic[T]):
+    def __init__(self, value):
+        self.value = value
+
+class Names(list[str]):
+    def joined(self):
+        return "+".join(self)
+
+[
+    Box(3).value,
+    Box.__orig_bases__ == (Generic[T],),
+    Box.__parameters__ == (T,),
+    Names(["a", "b"]).joined(),
+    Names.__bases__,
+]
+""",
+        [3, True, True, "a+b", (list,)],
+    ],
+    [
+        """
+from typing import Generic, TypeVar
+
+T = TypeVar("T")
+
+class Box(Generic[T]):
+    def __init__(self, value=7):
+        self.value = value
+
+class SubBox(Box[T]):
+    pass
+
+class NewBox(Generic[T]):
+    def __new__(cls, value=7):
+        self = super().__new__(cls)
+        self.value = value
+        return self
+
+class SlotBox(Generic[T]):
+    __slots__ = ("value",)
+
+    def __init__(self, value):
+        self.value = value
+
+class Names(list[T]):
+    def __init__(self, *names):
+        super().__init__(names)
+
+IntBox = Box[int]
+boxes = [Box[int](3), IntBox(value=4), IntBox(), SubBox[int](5), NewBox[int](6), NewBox[int](), SlotBox[int](8)]
+[
+    [box.value for box in boxes],
+    [type(box) for box in boxes] == [Box, Box, Box, SubBox, NewBox, NewBox, SlotBox],
+    [box.__orig_class__ for box in boxes[:-1]]
+    == [Box[int], Box[int], Box[int], SubBox[int], NewBox[int], NewBox[int]],
+    hasattr(boxes[-1], "__orig_class__"),
+    Names[str]("a", "b"),
+]
+""",
+        [[3, 4, 7, 5, 6, 7, 8], True, True, False, ["a", "b"]],
     ],
     [
         """
@@ -796,6 +1039,11 @@ state.set("pyscript.var1", 100, attr1=1, attr2=3.5)
     ["eval('1+2')", 3],
     ["x = 5; eval('2 * x')", 10],
     ["x = 5; exec('x = 2 * x'); x", 10],
+    [
+        # a lambda is compiled with the name of the code it's written in, not of the code calling it
+        'exec("def make(): return lambda: 1")\nmake().__code__.co_filename',
+        "exec()",
+    ],
     [
         """
 def f(x, /, y = 5):
@@ -1315,6 +1563,75 @@ def foo(cnt=5):
             sum(range(9)) - 8,
             sum(range(5)) + 1000,
         ],
+    ],
+    [
+        """
+def foo(groups):
+    found = []
+    for name, values in groups:
+        for value in values:
+            if value > 1:
+                break
+        else:
+            continue
+        found.append(name)
+    return found
+foo([["a", [0, 1]], ["b", [1, 2]], ["c", []], ["d", [3]]])
+""",
+        ["b", "d"],
+    ],
+    [
+        """
+out = []
+for i in range(4):
+    for j in range(3 - i):
+        if j == 1:
+            break
+    else:
+        if i == 2:
+            break
+        out.append("not reached")
+    out.append(i)
+[i, out]
+""",
+        [2, [0, 1]],
+    ],
+    [
+        """
+out = []
+i = 0
+while i < 4:
+    i += 1
+    j = 0
+    while j < 3:
+        j += 1
+        if j == i:
+            break
+    else:
+        out.append("else")
+        continue
+    out.append(i)
+out
+""",
+        [1, 2, 3, "else"],
+    ],
+    [
+        """
+out = []
+for i in range(4):
+    j = i
+    while j < 2:
+        j += 1
+        if i == 0:
+            break
+    else:
+        out.append("else")
+        break
+        out.append("not reached")
+    out.append(i)
+[i, out]
+""",
+        [1, [0, "else"]],
     ],
     [
         """
@@ -2412,14 +2729,39 @@ async def coro1():
 ]
 
 
+def parse_code(parent: AstEval, code: str | list[str]) -> AstEval:
+    """Parse a new snippet in an interpreter sharing the parent's globals."""
+    ast = AstEval(
+        parent.global_ctx,
+        StringSource.from_code(
+            parent.name, "\n".join(code) if isinstance(code, list) else code, origin=parent.current_source
+        ),
+        name=parent.name,
+    )
+    Function.install_ast_funcs(ast)
+    ast.parse()
+    return ast
+
+
+def make_ast(source: str = "", *, global_ctx: GlobalContext | None = None) -> AstEval:
+    """Create a test interpreter and parse its global context's source."""
+    if global_ctx is None:
+        global_ctx = GlobalContext("test")
+        global_ctx.file = FileSource("test", source, 0)
+    else:
+        assert not source
+    assert global_ctx.file is not None
+    ast = AstEval(global_ctx, global_ctx.file)
+    Function.install_ast_funcs(ast)
+    ast.parse()
+    return ast
+
+
 async def run_one_test(test_data):
     """Run one interpreter test."""
     source, expect = test_data
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
     try:
-        ast.parse(source)
+        ast = parse_code(make_ast(), source) if isinstance(source, list) else make_ast(source)
         result = await ast.eval({"sym_local": 10}, merge_local=True)
         assert result == expect
     except Exception as exc:
@@ -2467,6 +2809,10 @@ evalTestsExceptions = [
     ],
     ["(x, y) = iter([1, 2, 4])", ED(ValueError, "too many values to unpack (expected 2)", end_col_offset=6)],
     [
+        "[x, y] = [1, 2, 3, 4]",
+        ED(ValueError, "too many values to unpack (expected 2, got 4)", end_col_offset=6),
+    ],
+    [
         "(x, y, z) = (1, 2)",
         ED(ValueError, "not enough values to unpack (expected 3, got 2)", end_col_offset=9),
     ],
@@ -2513,6 +2859,8 @@ evalTestsExceptions = [
         ED(SyntaxError, "'break' outside loop"),
     ],
     ["continue", ED(SyntaxError, "'continue' not properly in loop")],
+    ["for i in []: pass\nelse: break", ED(SyntaxError, "'break' outside loop")],
+    ["while 0: pass\nelse: continue", ED(SyntaxError, "'continue' not properly in loop")],
     ["raise", ED(RuntimeError, "No active exception to reraise", end_col_offset=5)],
     ["yield", ED(NotImplementedError, "test: not implemented ast ast_yield", end_col_offset=5)],
     ["task.executor(5)", ED(TypeError, "function 5 is not callable by task.executor", end_col_offset=16)],
@@ -2550,6 +2898,18 @@ evalTestsExceptions = [
     [
         "def func(a=1):\n    pass\nfunc(1, a=3)",
         ED(TypeError, "func() got multiple values for argument 'a'", lineno=3, end_col_offset=12),
+    ],
+    [
+        "def func(**kwargs):\n    pass\nfunc(a=1, **{'a': 2})",
+        ED(TypeError, "func() got multiple values for keyword argument 'a'", lineno=3, end_col_offset=21),
+    ],
+    [
+        "def func(**kwargs):\n    pass\nfunc(**{'a': 1}, **{'a': 2})",
+        ED(TypeError, "func() got multiple values for keyword argument 'a'", lineno=3, end_col_offset=28),
+    ],
+    [
+        "def func(**kwargs):\n    pass\nfunc(**[('a', 1)])",
+        ED(TypeError, "func() argument after ** must be a mapping, not list", lineno=3, end_col_offset=18),
     ],
     [
         "def func(*a, b):\n    pass\nfunc(1, 2)",
@@ -2834,12 +3194,8 @@ except ZeroDivisionError:
 async def run_one_test_exception(test_data):
     """Run one interpreter test that generates an exception."""
     source, expect = test_data
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
     with pytest.raises(expect.exception) as exc:
-        ast.parse(source)
-        await ast.eval()
+        await make_ast(source).eval()
     assert str(exc.value) == expect.message
     formatted = EvalExceptionFormatter(exc.value)
     assert formatted.lineno == expect.lineno, (
@@ -2858,10 +3214,9 @@ async def test_state_val_global_completions(hass):
     """Test completions of a global holding a StateVal list its entity and virtual attributes."""
     hass.data[DOMAIN] = {CONFIG_ENTRY: MockConfigEntry(domain=DOMAIN, data={CONF_ALLOW_ALL_IMPORTS: False})}
     Function.init(hass)
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
+    ast = make_ast()
     attributes = {"entity_id": ["switch.a"], "order": 1}
-    global_ctx.global_sym_table["x"] = StateVal(HassState("group.valves", "on", attributes))
+    ast.global_sym_table["x"] = StateVal(HassState("group.valves", "on", attributes))
 
     assert ast.completions("x.") == {
         "x.entity_id",
@@ -2901,22 +3256,19 @@ async def test_eval_exception_formatter(hass):
 
     module_name = "mod_exc"
     mod = ModuleType(module_name)
-    module_ctx = GlobalContext(module_name, global_sym_table=mod.__dict__, manager=GlobalContextMgr)
-    module_ctx.module = mod
-    module_ctx.file_path = f"modules/{module_name}.py"
-    module_ast = AstEval(module_name, global_ctx=module_ctx)
-
-    module_ast.parse("""
+    code = """
 def problem():
     return 0/0
-    """)
+"""
+    source = FileSource(f"modules/{module_name}.py", code, 0)
+    module_ctx = GlobalContext(f"modules.{module_name}", global_sym_table=mod.__dict__)
+    module_ctx.file = source
+    module_ctx.module = mod
+    module_ast = make_ast(global_ctx=module_ctx)
     await module_ast.eval()
-    GlobalContextMgr.set("modules.mod_exc", module_ctx)
+    GlobalContextMgr.set(module_ctx.get_name(), module_ctx)
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse("""
+    ast = make_ast("""
 from mod_exc import problem
 
 try:
@@ -2932,7 +3284,7 @@ except ZeroDivisionError:
 
     expected_list = [
         """\
-  File "test", line 5, in None
+  File "test", line 5, in <module>
     problem()
     ~~~~~~~^^
 """,
@@ -2943,7 +3295,7 @@ except ZeroDivisionError:
 """,
         "\nDuring handling of the above exception, another exception occurred:\n\n",
         """\
-  File "test", line 7, in None
+  File "test", line 7, in <module>
     unknown_func()
     ^^^^^^^^^^^^
 """,
@@ -2960,10 +3312,7 @@ async def test_eval_exception_chain(hass):
     """Test chain of eval exceptions."""
     hass.data[DOMAIN] = {CONFIG_ENTRY: MockConfigEntry(domain=DOMAIN, data={CONF_ALLOW_ALL_IMPORTS: False})}
     Function.init(hass)
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse("""
+    ast = make_ast("""
 def test_context():
     try:
         try:
@@ -3179,12 +3528,8 @@ async def test_with_matches_python(hass):
     await FunctionType(code, expected_ns)()
     expected = expected_ns["results"]
 
-    global_ctx = GlobalContext(
-        "test", global_sym_table={"failing_acm": failing_acm}, manager=GlobalContextMgr
-    )
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(WITH_SEMANTICS_SOURCE + "results\n")
+    ast = make_ast(WITH_SEMANTICS_SOURCE + "results\n")
+    ast.global_sym_table["failing_acm"] = failing_acm
     assert await ast.eval() == expected
 
     await Function.waiter_sync()
@@ -3229,14 +3574,8 @@ async def test_with_exit_does_not_swallow_cancel(hass):
     msgs = []
     started = asyncio.Event()
     forever = asyncio.Event()
-    global_ctx = GlobalContext(
-        "test",
-        global_sym_table={"msgs": msgs, "started": started, "forever": forever},
-        manager=GlobalContextMgr,
-    )
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(WITH_CANCEL_SOURCE)
+    ast = make_ast(WITH_CANCEL_SOURCE)
+    ast.global_sym_table.update(msgs=msgs, started=started, forever=forever)
     task = asyncio.create_task(ast.eval())
     await started.wait()
     task.cancel()
@@ -4163,24 +4502,20 @@ def run_global_name_test_python(sources):
 async def run_global_name_test(sources):
     """Run the scripts in pyscript and return the last one's result."""
     mod = ModuleType(GLOBAL_MOD_NAME)
-    module_ctx = GlobalContext(GLOBAL_MOD_NAME, global_sym_table=mod.__dict__, manager=GlobalContextMgr)
+    module_source = FileSource(f"modules/{GLOBAL_MOD_NAME}.py", GLOBAL_MOD_SOURCE, 0)
+    module_ctx = GlobalContext(f"modules.{GLOBAL_MOD_NAME}", global_sym_table=mod.__dict__)
+    module_ctx.file = module_source
     module_ctx.module = mod
-    module_ctx.file_path = f"modules/{GLOBAL_MOD_NAME}.py"
-    module_ast = AstEval(GLOBAL_MOD_NAME, global_ctx=module_ctx)
-    Function.install_ast_funcs(module_ast)
-    module_ast.parse(GLOBAL_MOD_SOURCE)
+    module_ast = make_ast(global_ctx=module_ctx)
     await module_ast.eval()
-    GlobalContextMgr.set(f"modules.{GLOBAL_MOD_NAME}", module_ctx)
+    GlobalContextMgr.set(module_ctx.get_name(), module_ctx)
     try:
         for source in sources:
-            global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-            ast = AstEval("test", global_ctx=global_ctx)
-            Function.install_ast_funcs(ast)
-            ast.parse(source)
+            ast = make_ast(source)
             await ast.eval()
-        return global_ctx.global_sym_table["result"]
+        return ast.global_sym_table["result"]
     finally:
-        GlobalContextMgr.delete(f"modules.{GLOBAL_MOD_NAME}")
+        GlobalContextMgr.delete(module_ctx.name)
 
 
 async def test_global_names_match_python(hass):
@@ -4223,17 +4558,12 @@ class Foo:
     FunctionType(compile(check, "test", "exec"), namespace)()
     assert namespace["result"] == expect
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(source)
+    ast = make_ast(source)
     with pytest.raises(ValueError, match="bad class body"):
         await ast.eval()
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(check)
+    ast = parse_code(ast, check)
     await ast.eval()
-    assert global_ctx.global_sym_table["result"] == expect
+    assert ast.global_sym_table["result"] == expect
 
     await Function.waiter_sync()
     await Function.waiter_stop()
@@ -4291,12 +4621,9 @@ async def test_class_body_raises_matches_python(hass):
     exec(compile(CLASS_BODY_RAISES_SOURCE, "test", "exec"), expected_ns)  # pylint: disable=exec-used
     expected = expected_ns["results"]
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(CLASS_BODY_RAISES_SOURCE + "results\n")
+    ast = make_ast(CLASS_BODY_RAISES_SOURCE + "results\n")
     assert await ast.eval() == expected
-    assert "x" in global_ctx.global_sym_table
+    assert "x" in ast.global_sym_table
     assert not ast.sym_table_stack
 
     await Function.waiter_sync()
@@ -4319,22 +4646,20 @@ async def test_class_body_error_reaches_caller(hass):
         with pytest.raises((ValueError, SyntaxError)):
             exec(compile(source, "test", "exec"), {})  # pylint: disable=exec-used
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
+    ast = make_ast()
     for source, exc_type in [
         ('class Foo:\n    raise ValueError("boom")\n', ValueError),
         ("class Foo:\n    for i in range(2):\n        pass\n    raise KeyError(1)\n", KeyError),
     ]:
-        ast.parse(source)
+        ast = parse_code(ast, source)
         with pytest.raises(exc_type):
             await ast.eval()
         assert ast.sym_table is ast.global_sym_table
         assert not ast.sym_table_stack
 
-        ast.parse("x = 5\nx\n")
+        ast = parse_code(ast, "x = 5\nx\n")
         assert await ast.eval() == 5
-        assert global_ctx.global_sym_table["x"] == 5
+        assert ast.global_sym_table["x"] == 5
 
     await Function.waiter_sync()
     await Function.waiter_stop()
@@ -4420,13 +4745,10 @@ async def test_nested_class_attr_matches_python(hass, name):
     exec(source, expected_ns)  # pylint: disable=exec-used
     expected = expected_ns["res"]
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(source)
+    ast = make_ast(source)
     try:
         await ast.eval()
-        assert global_ctx.global_sym_table["res"] == expected
+        assert ast.global_sym_table["res"] == expected
     finally:
         await Function.waiter_sync()
         await Function.waiter_stop()
@@ -4476,7 +4798,10 @@ class Outer(metaclass=NoKeysMeta):
         pass
     v = 3
 
-res = [Outer.v, Outer.Inner is not None]
+class Numbers(list[int], metaclass=NoKeysMeta):
+    pass
+
+res = [Outer.v, Outer.Inner is not None, Numbers([1, 2]), Numbers.__orig_bases__ == (list[int],)]
 """
 
 
@@ -4490,12 +4815,10 @@ async def test_nested_class_prepare_without_keys(hass):
 
     expected_ns: dict = {"NoKeysMeta": NoKeysMeta}
     exec(NESTED_PREPARE_SOURCE, expected_ns)  # pylint: disable=exec-used
-    global_ctx = GlobalContext("test", global_sym_table={"NoKeysMeta": NoKeysMeta}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(NESTED_PREPARE_SOURCE)
+    ast = make_ast(NESTED_PREPARE_SOURCE)
+    ast.global_sym_table["NoKeysMeta"] = NoKeysMeta
     await ast.eval()
-    assert global_ctx.global_sym_table["res"] == expected_ns["res"] == [3, True]
+    assert ast.global_sym_table["res"] == expected_ns["res"] == [3, True, [1, 2], True]
 
     await Function.waiter_sync()
     await Function.waiter_stop()
@@ -4548,15 +4871,11 @@ async def test_nested_class_prepare_dict_subclass(hass):
 
     expected_ns: dict = {"CheckNamespaceMeta": CheckNamespaceMeta}
     exec(NESTED_REJECT_SOURCE, expected_ns)  # pylint: disable=exec-used
-    global_ctx = GlobalContext(
-        "test", global_sym_table={"CheckNamespaceMeta": CheckNamespaceMeta}, manager=GlobalContextMgr
-    )
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
-    ast.parse(NESTED_REJECT_SOURCE)
+    ast = make_ast(NESTED_REJECT_SOURCE)
+    ast.global_sym_table["CheckNamespaceMeta"] = CheckNamespaceMeta
     try:
         await ast.eval()
-        assert global_ctx.global_sym_table["res"] == expected_ns["res"] == "Outer"
+        assert ast.global_sym_table["res"] == expected_ns["res"] == "Outer"
     finally:
         await Function.waiter_sync()
         await Function.waiter_stop()
@@ -4675,12 +4994,9 @@ async def test_generator_expressions_match_python(hass):
     for source in GENEXP_TESTS:
         expected_ns = {}
         exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source)
+        ast = make_ast(source)
         await ast.eval()
-        assert global_ctx.global_sym_table["result"] == expected_ns["result"], source
+        assert ast.global_sym_table["result"] == expected_ns["result"], source
         assert ast.sym_table is ast.global_sym_table and not ast.sym_table_stack, source
 
     await Function.waiter_sync()
@@ -4718,21 +5034,19 @@ async def test_generator_expression_errors(hass):
     State.register_functions()
     TaskFunctions.register_functions()
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
+    ast = make_ast()
     for source in GENEXP_WAIT_TESTS:
-        ast.parse("x = 'keep'\n" + source)
+        ast = parse_code(ast, "x = 'keep'\n" + source)
         with pytest.raises(RuntimeError, match="generator expression element can't wait"):
             await ast.eval()
-        assert "result" not in global_ctx.global_sym_table, source
+        assert "result" not in ast.global_sym_table, source
         assert ast.sym_table is ast.global_sym_table and not ast.sym_table_stack, source
         # the generator's loop variable doesn't replace the module's, and later code runs normally
-        ast.parse("result = [x, sum(x for x in range(4))]")
+        ast = parse_code(ast, "result = [x, sum(x for x in range(4))]")
         await ast.eval()
-        assert global_ctx.global_sym_table.pop("result") == ["keep", 6], source
+        assert ast.global_sym_table.pop("result") == ["keep", 6], source
 
-    ast.parse("task.executor(list, (x for x in range(3)))")
+    ast = parse_code(ast, "task.executor(list, (x for x in range(3)))")
     with pytest.raises(RuntimeError, match="can only be iterated in the event loop"):
         await ast.eval()
 
@@ -5283,10 +5597,7 @@ async def test_class_init_super_match_python(hass, caplog):
             expected_ns = {"pyscript_compile": lambda func: func}
             exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
 
-            global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-            ast = AstEval("test", global_ctx=global_ctx)
-            Function.install_ast_funcs(ast)
-            ast.parse(source + "result\n")
+            ast = make_ast(source + "result\n")
             assert await ast.eval() == expected_ns["result"], source
 
     await Function.waiter_sync()
@@ -5340,10 +5651,7 @@ async def test_property_classmethod_match_python(hass):
     for source in PROPERTY_CLASSMETHOD_SOURCES:
         expected_ns = {"pyscript_compile": lambda func: func}
         exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source + "\nresult\n")
+        ast = make_ast(source + "\nresult\n")
         assert await ast.eval() == expected_ns["result"], source
 
     await Function.waiter_sync()
@@ -5562,10 +5870,7 @@ async def test_property_deleter_match_python(hass):
     for source in PROPERTY_DELETER_SOURCES:
         expected_ns = {"pyscript_compile": lambda func: func}
         exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source + "result\n")
+        ast = make_ast(source + "result\n")
         # a deleter that Python called itself would leave a coroutine that's never awaited
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
@@ -5679,10 +5984,7 @@ async def test_classmethod_super_match_python(hass):
     for source in CLASSMETHOD_SUPER_SOURCES:
         expected_ns = {}
         exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source + "result\n")
+        ast = make_ast(source + "result\n")
         assert await ast.eval() == expected_ns["result"], source
 
     await Function.waiter_sync()
@@ -6153,10 +6455,7 @@ async def test_super_property_match_python(hass):
     for source in SUPER_PROPERTY_SOURCES:
         expected_ns = {"pyscript_compile": lambda func: func}
         exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source + "result\n")
+        ast = make_ast(source + "result\n")
         # a getter that Python called itself would leave a coroutine that's never awaited
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
@@ -6688,12 +6987,9 @@ async def run_tests_compared_with_python(hass, sources):
     for source in sources:
         expected_ns = {}
         exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source)
+        ast = make_ast(source)
         await ast.eval()
-        assert global_ctx.global_sym_table["result"] == expected_ns["result"], source
+        assert ast.global_sym_table["result"] == expected_ns["result"], source
 
     await Function.waiter_sync()
     await Function.waiter_stop()
@@ -8123,6 +8419,66 @@ def f():
     return mid()
 result = f()
 """,
+    # a variable read only by the defaults of a function in the middle function
+    """
+def f():
+    x = "f"
+    y = 1
+    def mid():
+        def read(a=x, /, *, b=[i + y for i in range(2)], c):
+            return a, b, c
+        return read(c=3)
+    return mid()
+result = f()
+""",
+    # ... by the bases and keywords of a class
+    """
+def f(base, tag):
+    class Tagged:
+        def __init_subclass__(cls, tag=None):
+            cls.tag = tag
+    class Meta(type):
+        pass
+    def mid():
+        class C(Tagged, base, tag=tag.upper(), metaclass=Meta):
+            pass
+        return C
+    return mid().tag, issubclass(mid(), dict), type(mid()).__name__
+result = f(dict, "f")
+""",
+    # ... in a function two levels down, which the function in between has to share
+    """
+x = "global"
+def f(x):
+    def mid():
+        def inner():
+            def read(a=x):
+                return a
+            class C(x):
+                pass
+            return read(), C.__mro__[1]
+        return inner()
+    return mid()
+result = f(dict)
+""",
+    # controls: the defaults and bases use the middle function's own variables, and a name the class
+    # body assigns
+    """
+x = "global"
+def f():
+    x = "f"
+    def mid():
+        x = int
+        def read(a=x):
+            return a
+        class C(x):
+            x = "class"
+            def m(self, a=x):
+                return a
+        return read(), C.__mro__[1], C().m()
+    return mid()
+result = f()
+""",
     # controls: eval() and exec()
     """
 def f():
@@ -8153,6 +8509,229 @@ result = caller("caller")
 async def test_closure_scopes_match_python(hass):
     """Test that a function shares the variables of the functions it's written in, not its caller's."""
     sources = CLOSURE_SCOPE_TESTS + [with_inner_function(source) for source in CLOSURE_SCOPE_TESTS]
+    await run_tests_compared_with_python(hass, sources)
+
+
+#
+# the names a class body in a function reads, compared with CPython; each is run as written and
+# with an inner function
+#
+CLASS_BODY_SCOPE_TESTS = [
+    # the function's parameters and variables, in the places a class body reads names
+    """
+def deco(n):
+    return lambda fn: staticmethod(lambda: (n, fn.__name__))
+def f(x, items):
+    limit = 2
+    class A:
+        value = x
+        upper = x.upper()
+        text = f"{x}!"
+        small = [i for i in items if i < limit]
+        big = {i: limit for i in items if i >= limit}
+        lazy = (i for i in items if i < limit)
+        for item in items:
+            last = item + limit
+        def method(self, arg=x):
+            return arg, x
+        @deco(limit)
+        def decorated(self):
+            pass
+    a = A()
+    return A.value, A.upper, A.text, A.small, A.big, list(A.lazy), A.last, a.method(), a.decorated()
+result = f("x", [1, 2, 3])
+""",
+    # each class has the values of the call that created it
+    """
+def f(name):
+    class Handler:
+        title = name.title()
+        def get(self):
+            return self.title, name
+    return Handler
+result = [cls().get() for cls in [f("a"), f("b")]]
+""",
+    # lambdas, which don't see the names of the class body
+    """
+from dataclasses import dataclass, field
+def f(x):
+    @dataclass
+    class A:
+        values: list = field(default_factory=lambda: [x])
+        get = lambda self: x
+        default = staticmethod(lambda arg=x: arg)
+    x += 1
+    return A().values, A().get(), A.default()
+result = f(1)
+""",
+    """
+x = "global"
+def f(y):
+    class A:
+        x = "class"
+        y = "class"
+        get = lambda self: (x, y)
+    return A().get()
+result = f("f")
+""",
+    # a generator expression used in the body of another class, which has a name like one it reads
+    """
+def f(limit):
+    class A:
+        lazy = (i for i in range(5) if i < limit)
+    class B:
+        limit = 100
+        values = list(A.lazy)
+    return B.values
+result = f(2)
+""",
+    # a class in a class, and in a method; neither sees the names of the outer class body
+    """
+name = "global"
+def f(x, name):
+    class A:
+        name = "class"
+        class B:
+            values = x, name
+        def method(self):
+            class C:
+                values = x, name
+            return C.values
+    return A.B.values, A().method()
+result = f("x", "f")
+""",
+    # variables of an outer function
+    """
+def f(x):
+    def mid():
+        class A:
+            value = x
+        return A
+    return mid().value
+result = f("x")
+""",
+    # a name the class body binds itself comes from the class body or the module, not the function
+    """
+x = y = z = "global"
+def f(x, y, z):
+    class A:
+        class Inner:
+            pass
+        x = x
+        if False:
+            y = 1
+        read_y = y
+        z = "class"
+        read_z = z
+        del z
+        read_deleted_z = z
+    return A.x, A.read_y, A.read_z, A.read_deleted_z, x, y, z
+result = f("f", "f", "f")
+""",
+    # ... also if it's bound in a method's defaults, or in the bases and keywords of a nested class
+    """
+w = x = y = z = "global"
+def f(w, x, y, z):
+    class A:
+        read = w, x, y, z
+        def method(self, arg=(w := 1), *, kwarg=(x := 2)):
+            return arg, kwarg
+        class B((y := dict), metaclass=(z := type)):
+            pass
+    return A.read, A().method(), A.w, A.x, A.y, A.z, w, x, y, z
+result = f("f", "f", "f", "f")
+""",
+    """
+def f(x):
+    try:
+        class A:
+            x = x
+    except NameError as exc:
+        return type(exc).__name__, str(exc)
+result = f("f")
+""",
+    """
+x = "global"
+def f(x):
+    class A:
+        global x
+        read = x
+        x = "changed"
+    return A.read, x
+result = f("f"), x
+""",
+    # variables without a value are free variables of the class body
+    """
+x = "global"
+def f():
+    result = []
+    for delete in (False, True):
+        try:
+            if delete:
+                x = 1
+                del x
+            class A:
+                value = x
+        except NameError as exc:
+            result.append((type(exc).__name__, str(exc)))
+    return result
+result = f()
+""",
+    # a variable hides a built-in
+    """
+def f(len):
+    class A:
+        value = len
+    return A.value
+result = f("f")
+""",
+    # annotations, also ones that name the class itself
+    """
+from dataclasses import dataclass
+def f(T):
+    @dataclass
+    class Node:
+        value: T
+        other: Node | T | None = None
+    annotations = Node.__annotations__
+    return annotations["value"], annotations["other"] == Node | T | None
+result = f(int)
+""",
+    """
+T = U = str
+def f(T, U):
+    def mid():
+        class Node:
+            global U
+            T = float
+            del T
+            read_t: Node | T
+            read_u: Node | U
+        annotations = Node.__annotations__
+        return annotations["read_t"] == Node | str, annotations["read_u"] == Node | str, T, U
+    return mid()
+result = f(int, int)
+""",
+    # classes whose metaclass reads the class body
+    """
+from enum import Enum
+from typing import NamedTuple
+def f(first):
+    class Color(Enum):
+        RED = first
+        BLUE = first + 1
+    class Point(NamedTuple):
+        x: int
+        y: int = first
+    return Color.BLUE.value, tuple(Point(1))
+result = f(5)
+""",
+]
+
+
+async def test_class_body_scopes_match_python(hass):
+    """Test that a class body in a function reads the function's variables, compared with CPython."""
+    sources = CLASS_BODY_SCOPE_TESTS + [with_inner_function(source) for source in CLASS_BODY_SCOPE_TESTS]
     await run_tests_compared_with_python(hass, sources)
 
 
@@ -9064,12 +9643,9 @@ async def test_stop_iteration_matches_python(hass):
         # code compiled with top level await runs as a coroutine function, like the asyncio REPL
         if inspect.isawaitable(run := FunctionType(code, expected_ns)()):
             await run
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source)
+        ast = make_ast(source)
         await ast.eval()
-        assert global_ctx.global_sym_table["result"] == expected_ns["result"], source
+        assert ast.global_sym_table["result"] == expected_ns["result"], source
 
     await Function.waiter_sync()
     await Function.waiter_stop()
@@ -9244,12 +9820,9 @@ async def test_stop_iteration_limits(hass):
     DecoratorRegistry.init(hass)
 
     for source, expected in STOP_ITERATION_LIMITS:
-        global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-        ast = AstEval("test", global_ctx=global_ctx)
-        Function.install_ast_funcs(ast)
-        ast.parse(source)
+        ast = make_ast(source)
         await ast.eval()
-        assert global_ctx.global_sym_table["result"] == expected, source
+        assert ast.global_sym_table["result"] == expected, source
 
     await Function.waiter_sync()
     await Function.waiter_stop()
@@ -9257,7 +9830,7 @@ async def test_stop_iteration_limits(hass):
 
 
 STOP_ITERATION_UNCAUGHT_TESTS = [
-    ["x = 1\nnext(iter([]))\n", 'File "test", line 2, in None\n    next(iter([]))\n', "StopIteration\n"],
+    ["x = 1\nnext(iter([]))\n", 'File "test", line 2, in <module>\n    next(iter([]))\n', "StopIteration\n"],
     [
         "def func(value):\n    raise StopIteration(value)\n\nfunc(5)\n",
         'File "test", line 2, in func\n    raise StopIteration(value)\n',
@@ -9265,13 +9838,13 @@ STOP_ITERATION_UNCAUGHT_TESTS = [
     ],
     [
         "try:\n    next(iter([]))\nexcept StopIteration:\n    raise\n",
-        'File "test", line 2, in None\n    next(iter([]))\n',
+        'File "test", line 2, in <module>\n    next(iter([]))\n',
         "StopIteration\n",
     ],
     # these make an exception chain that loops back to the StopIteration
     [
         "try:\n    next(iter([]))\nexcept StopIteration as exc:\n    raise exc\n",
-        'File "test", line 4, in None\n    raise exc\n',
+        'File "test", line 4, in <module>\n    raise exc\n',
         "StopIteration\n",
     ],
     [
@@ -9283,7 +9856,7 @@ STOP_ITERATION_UNCAUGHT_TESTS = [
     # from a native function
     [
         "@pyscript_compile\ndef native(value):\n    raise StopIteration(value)\n\nnative(4)\n",
-        'File "test", line 5, in None\n    native(4)\n',
+        'File "test", line 5, in <module>\n    native(4)\n',
         '  File "test", line 3, in native\nStopIteration: 4\n',
     ],
     # from a special method that Python calls
@@ -9303,11 +9876,8 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
     State.register_functions()
     TaskFunctions.register_functions()
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
     for source, frame, message in STOP_ITERATION_UNCAUGHT_TESTS:
-        ast.parse(source)
+        ast = make_ast(source)
         # Python only lets a StopIteration out of our async code inside a RuntimeError
         with pytest.raises(RuntimeError, match="coroutine raised StopIteration") as excinfo:
             await ast.eval()
@@ -9319,44 +9889,44 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
         assert "RuntimeError" not in formatted, formatted
 
     # an exception raised while handling it has the StopIteration as its context
-    ast.parse("try:\n    next(iter([]))\nexcept StopIteration:\n    raise ValueError('bad')\n")
+    ast = make_ast("try:\n    next(iter([]))\nexcept StopIteration:\n    raise ValueError('bad')\n")
     with pytest.raises(ValueError, match="bad") as excinfo:
         await ast.eval()
     formatted = "".join(EvalExceptionFormatter(excinfo.value).format())
-    assert formatted.startswith('  File "test", line 2, in None\n    next(iter([]))\n'), formatted
+    assert formatted.startswith('  File "test", line 2, in <module>\n    next(iter([]))\n'), formatted
     assert "StopIteration\n\nDuring handling of the above exception" in formatted, formatted
     assert "RuntimeError" not in formatted, formatted
 
     # or as its cause, with the line that raised it
-    ast.parse(
-        "try:\n    raise StopIteration(1)\nexcept StopIteration as exc:\n    raise ValueError('bad') from exc\n"
+    ast = make_ast(
+        "try:\n    raise StopIteration(1)\nexcept StopIteration as exc:\n    raise ValueError('bad') from exc\n",
     )
     with pytest.raises(ValueError, match="bad") as excinfo:
         await ast.eval()
     formatted = "".join(EvalExceptionFormatter(excinfo.value).format())
     assert formatted.startswith(
-        '  File "test", line 2, in None\n    raise StopIteration(1)\nStopIteration: 1\n\n'
+        '  File "test", line 2, in <module>\n    raise StopIteration(1)\nStopIteration: 1\n\n'
     )
     assert "The above exception was the direct cause" in formatted, formatted
     assert "RuntimeError" not in formatted, formatted
 
     # also when another exception was handled in between
-    ast.parse(
+    ast = make_ast(
         "try:\n    raise StopIteration('needle')\nexcept StopIteration as exc:\n    try:\n"
-        "        raise ValueError('inner')\n    except ValueError:\n        raise TypeError('outer') from exc\n"
+        "        raise ValueError('inner')\n    except ValueError:\n        raise TypeError('outer') from exc\n",
     )
     with pytest.raises(TypeError, match="outer") as excinfo:
         await ast.eval()
     formatted = "".join(EvalExceptionFormatter(excinfo.value).format())
     assert formatted.startswith(
-        "  File \"test\", line 2, in None\n    raise StopIteration('needle')\nStopIteration: needle\n\n"
+        "  File \"test\", line 2, in <module>\n    raise StopIteration('needle')\nStopIteration: needle\n\n"
     )
     assert "RuntimeError" not in formatted, formatted
 
     # but not after the handler has finished, a documented limit
-    ast.parse(
+    ast = make_ast(
         "try:\n    raise StopIteration('needle')\nexcept StopIteration as exc:\n    saved = exc\n"
-        "raise ValueError('later') from saved\n"
+        "raise ValueError('later') from saved\n",
     )
     with pytest.raises(ValueError, match="later") as excinfo:
         await ast.eval()
@@ -9366,7 +9936,7 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
     )
 
     # in a generator expression it becomes a RuntimeError, as in Python, with the script lines
-    ast.parse("def boom():\n    raise StopIteration('needle')\n\nlist(boom() for x in [1])\n")
+    ast = make_ast("def boom():\n    raise StopIteration('needle')\n\nlist(boom() for x in [1])\n")
     with pytest.raises(RuntimeError, match="generator raised StopIteration") as excinfo:
         await ast.eval()
     formatted = "".join(EvalExceptionFormatter(excinfo.value).format())
@@ -9379,13 +9949,12 @@ async def test_stop_iteration_uncaught_report(hass, caplog):
 
     # the error that task.create() logs
     caplog.clear()
-    ast.parse("def func(value):\n    raise StopIteration(value)\n\nresult = await task.create(func, 6)\n")
-    await ast.eval()
-    assert global_ctx.global_sym_table["result"] is None
-    assert (
-        'File "test.func", line 2, in func\n    raise StopIteration(value)\nStopIteration: 6\n'
-        in caplog.text
+    ast = make_ast(
+        "def func(value):\n    raise StopIteration(value)\n\nresult = await task.create(func, 6)\n"
     )
+    await ast.eval()
+    assert ast.global_sym_table["result"] is None
+    assert 'File "test", line 2, in func\n    raise StopIteration(value)\nStopIteration: 6\n' in caplog.text
     assert "RuntimeError" not in caplog.text
 
     await Function.waiter_sync()
@@ -10032,12 +10601,9 @@ async def test_special_methods_match_python(hass, caplog):
         for source in SPECIAL_METHOD_SOURCES:
             expected_ns = {"pyscript_compile": lambda func: func}
             exec(compile(source, "test", "exec"), expected_ns)  # pylint: disable=exec-used
-            global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-            ast = AstEval("test", global_ctx=global_ctx)
-            Function.install_ast_funcs(ast)
-            ast.parse(source)
+            ast = make_ast(source)
             await ast.eval()
-            assert global_ctx.global_sym_table["result"] == expected_ns["result"], source
+            assert ast.global_sym_table["result"] == expected_ns["result"], source
             assert ast.sym_table is ast.global_sym_table and not ast.sym_table_stack, source
 
     await Function.waiter_sync()
@@ -10105,23 +10671,22 @@ async def test_special_method_errors(hass):
     State.register_functions()
     TaskFunctions.register_functions()
 
-    global_ctx = GlobalContext("test", global_sym_table={}, manager=GlobalContextMgr)
-    ast = AstEval("test", global_ctx=global_ctx)
-    Function.install_ast_funcs(ast)
+    ast = make_ast()
     for source in SPECIAL_METHOD_WAIT_TESTS:
-        ast.parse("x = 'keep'\n" + source)
+        ast = parse_code(ast, "x = 'keep'\n" + source)
         with pytest.raises(RuntimeError, match=r"^Slow\.__\w+__\(\) can't wait"):
             await ast.eval()
-        assert "result" not in global_ctx.global_sym_table, source
-        assert global_ctx.global_sym_table.pop("unlocked", True), source
+        assert "result" not in ast.global_sym_table, source
+        assert ast.global_sym_table.pop("unlocked", True), source
         assert ast.sym_table is ast.global_sym_table and not ast.sym_table_stack, source
         # later code runs normally
-        ast.parse("result = [x, sum(x for x in range(4))]")
+        ast = parse_code(ast, "result = [x, sum(x for x in range(4))]")
         await ast.eval()
-        assert global_ctx.global_sym_table.pop("result") == ["keep", 6], source
+        assert ast.global_sym_table.pop("result") == ["keep", 6], source
 
     # __enter__ and __exit__ can wait when pyscript code calls them, and an async method can wait too
-    ast.parse(
+    ast = parse_code(
+        ast,
         """
 class Ctx:
     def __enter__(self):
@@ -10142,13 +10707,14 @@ async def add_one():
 with Sub() as value:
     raise KeyError("suppressed by __exit__")
 result = [value, add_one()]
-"""
+""",
     )
     await ast.eval()
-    assert global_ctx.global_sym_table.pop("result") == ["sub entered", 2]
+    assert ast.global_sym_table.pop("result") == ["sub entered", 2]
 
     # a special method can only run in the event loop's thread
-    ast.parse(
+    ast = parse_code(
+        ast,
         """
 class Money:
     def __init__(self, cents):
@@ -10156,7 +10722,7 @@ class Money:
     def __lt__(self, other):
         return self.cents < other.cents
 task.executor(sorted, [Money(2), Money(1)])
-"""
+""",
     )
     with pytest.raises(
         RuntimeError, match=r"^Money\.__lt__\(\) is a pyscript method, so it can only run in the event loop$"

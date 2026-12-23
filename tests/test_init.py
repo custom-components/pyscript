@@ -34,13 +34,11 @@ async def setup_script(hass, notify_q, now, source, script_name="/hello.py"):
     with (
         patch("custom_components.pyscript.os_path_isdir", return_value=True),
         patch("custom_components.pyscript.glob.iglob", return_value=scripts),
-        patch("custom_components.pyscript.global_ctx.open", mock_open(read_data=source)),
+        patch("custom_components.pyscript.source.open", mock_open(read_data=source)),
         patch("custom_components.pyscript.decorator_abc.dt_now", return_value=now),
-        patch("custom_components.pyscript.open", mock_open(read_data=source)),
         patch("homeassistant.config.load_yaml_config_file", return_value={}),
         patch("custom_components.pyscript.watchdog_start", return_value=None),
-        patch("custom_components.pyscript.os.path.getmtime", return_value=1000),
-        patch("custom_components.pyscript.global_ctx.os.path.getmtime", return_value=1000),
+        patch("custom_components.pyscript.source.os.path.getmtime", return_value=1000),
         patch(
             "custom_components.pyscript.install_requirements",
             return_value=None,
@@ -380,12 +378,10 @@ def func5(var_name=None, value=None):
         with (
             patch("custom_components.pyscript.os_path_isdir", return_value=True),
             patch("custom_components.pyscript.glob.iglob", return_value=scripts),
-            patch("custom_components.pyscript.global_ctx.open", mock_open(read_data=next_source)),
-            patch("custom_components.pyscript.open", mock_open(read_data=next_source)),
+            patch("custom_components.pyscript.source.open", mock_open(read_data=next_source)),
             patch("custom_components.pyscript.decorator_abc.dt_now", return_value=now),
             patch("homeassistant.config.load_yaml_config_file", return_value={}),
-            patch("custom_components.pyscript.os.path.getmtime", return_value=1000),
-            patch("custom_components.pyscript.global_ctx.os.path.getmtime", return_value=1000),
+            patch("custom_components.pyscript.source.os.path.getmtime", return_value=1000),
             patch(
                 "custom_components.pyscript.install_requirements",
                 return_value=None,

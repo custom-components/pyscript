@@ -7,6 +7,7 @@
 #   Thanks Doug!
 #
 
+import ast
 import asyncio
 import datetime
 import hashlib
@@ -17,12 +18,14 @@ import logging.handlers
 import re
 from struct import pack, unpack
 import traceback
+from typing import Any
 import uuid
 
 from .const import LOGGER_PATH
-from .eval import EvalExceptionFormatter
+from .eval import AstEval, EvalExceptionFormatter
 from .function import Function
 from .global_ctx import GlobalContextMgr
+from .source import Source
 from .state import State
 
 _LOGGER = logging.getLogger(LOGGER_PATH + ".jupyter_kernel")
@@ -197,6 +200,16 @@ class ZmqSocket:
         self.writer.close()
 
 
+class JupyterAstEval(AstEval):
+    """Interpreter shared by a Jupyter session's cells; each cell brings its own source."""
+
+    async def execute_cell(self, code: str) -> Any:
+        """Parse and run a cell; it keeps the session's name after pyscript.set_global_ctx()."""
+        self._source = Source(self.name, code)
+        self.parse()
+        return await self.eval()
+
+
 ##########################################
 class Kernel:
     """Define a Jupyter Kernel class."""
@@ -366,8 +379,7 @@ class Kernel:
 
             self.global_ctx.set_auto_start(False)
             try:
-                self.ast_ctx.parse(code)
-                result = await self.ast_ctx.eval()
+                result = await self.ast_ctx.execute_cell(code)
                 await Function.waiter_sync()
                 self.global_ctx.set_auto_start(True)
                 self.global_ctx.start()
@@ -520,7 +532,7 @@ class Kernel:
                     i += 1
                     indent += 1
             try:
-                self.ast_ctx.parse(code)
+                ast.parse(code)
                 if indent == 0:
                     content = {
                         # One of 'complete', 'incomplete', 'invalid', 'unknown'

@@ -12,6 +12,7 @@ import voluptuous as vol
 from ..decorator import FunctionDecoratorManager
 from ..decorator_abc import CallResultHandlerDecorator, Decorator, DispatchData
 from ..eval import AstEval, Function
+from ..source import Source, StringSource
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,12 +59,16 @@ class ExpressionDecorator(Decorator, ABC):
         if isinstance(self.dm, FunctionDecoratorManager):
             dec_name = "@" + dec_name + "()"
 
-        self._ast_expression = AstEval(
-            self.dm.name + " " + dec_name, self.dm.ast_ctx.global_ctx, self.dm.name
-        )
+        # the decorator's name marks the expression's own line numbers in a traceback
+        text = strip_trigger_expr(expression)
+        if self.ast_source is None:
+            source = Source(dec_name, text)
+        else:
+            source = StringSource.from_code(dec_name, text, origin=self.ast_source)
+        self._ast_expression = AstEval(self.dm.ast_ctx.global_ctx, source, name=self.dm.name)
         self._ast_expression.owner_global_ctx = self.dm.ast_ctx.owner_global_ctx
         Function.install_ast_funcs(self._ast_expression)
-        self._ast_expression.parse(strip_trigger_expr(expression), mode="eval")
+        self._ast_expression.parse(mode="eval")
 
     def has_expression(self) -> bool:
         """Return True if expression was created."""

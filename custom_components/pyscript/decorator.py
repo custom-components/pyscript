@@ -103,8 +103,7 @@ class DecoratorRegistry:
                 kwargs = {}
 
             decorator = know_decorator(args, kwargs)
-            decorator.ast_node = dec_expr
-            decorator.ast_global_ctx = ast_ctx.global_ctx
+            decorator.set_origin(ast_ctx, dec_expr)
             return decorator
 
         return None
@@ -155,6 +154,7 @@ class DecoratorRegistry:
                     dec_kwargs[key] = kwargs[key]
                     found_args.add(key)
             dec = dec_class(dec_args, dec_kwargs)
+            dec.set_origin(ast_ctx)
             dm.add(dec)
 
         unknown_args = set(kwargs.keys()).difference(found_args)
@@ -200,6 +200,7 @@ class WaitUntilDecoratorManager(DecoratorManager):
         if timeout := kwargs.get("timeout"):
             to_dec = DecoratorRegistry._decorators["time_trigger"]
             self.timeout_decorator = to_dec([f"once(now + {timeout}s)"], {})
+            self.timeout_decorator.set_origin(ast_ctx)
             self.add(self.timeout_decorator)
 
     async def dispatch(self, data: DispatchData) -> None:
@@ -251,14 +252,23 @@ class FunctionDecoratorManager(DecoratorManager):
 
         self.logger = self.eval_func.logger
 
+        # The weakref.finalize registry keeps callbacks alive until eval_func_var dies, so
+        # the callbacks must not strongly reference this manager. Otherwise the finalizer
+        # keeps the old GlobalContext alive forever on every script reload.
+        wself = weakref.ref(self)
+
         def stop_deleted_func():
-            if self.status is DecoratorManagerStatus.RUNNING:
-                self.hass.async_create_task(self.safe_await(self.stop()))
+            manager = wself()
+            if manager is not None and manager.status is DecoratorManagerStatus.RUNNING:
+                manager.hass.async_create_task(manager.safe_await(manager.stop()))
 
         def on_func_var_deleted():
             # garbage collection can run this in any thread, so hand off to the loop
+            manager = wself()
+            if manager is None:
+                return
             try:
-                self.hass.loop.call_soon_threadsafe(stop_deleted_func)
+                manager.hass.loop.call_soon_threadsafe(stop_deleted_func)
             except RuntimeError:
                 # once HA has closed the loop at shutdown there is nothing left to stop
                 pass
@@ -300,9 +310,9 @@ class FunctionDecoratorManager(DecoratorManager):
                 accepted = {a.arg for a in func_args.args + func_args.kwonlyargs}
                 call_kwargs = {k: v for k, v in data.func_args.items() if k in accepted}
             # start_call() sets call_ast_ctx
-            result = await data.call_ast_ctx.call_func(  # type: ignore[union-attr]
-                self.eval_func, None, **call_kwargs
-            )
+            call = data.call_ast_ctx.call_func(self.eval_func, None, **call_kwargs)  # type: ignore[union-attr]
+            # a traceback starts at the decorator that triggered the call
+            result = await self.await_at(data.trigger, call) if data.trigger else await call
         except asyncio.CancelledError:
             # the call was killed while running; let result handlers answer their callers
             self.logger.debug("Call cancelled for %s", self.name)
@@ -335,7 +345,9 @@ class FunctionDecoratorManager(DecoratorManager):
     async def start_call(self, data: DispatchData) -> None:
         """Create a context and invoke the function; an explicit call starts here, without the trigger handlers."""
         action_ast_ctx = AstEval(
-            f"{self.eval_func.global_ctx_name}.{self.eval_func.name}", self.eval_func.global_ctx
+            self.eval_func.global_ctx,
+            self.eval_func.source,
+            name=f"{self.eval_func.global_ctx_name}.{self.eval_func.name}",
         )
         action_ast_ctx.owner_global_ctx = self.owner_global_ctx
         Function.install_ast_funcs(action_ast_ctx)
