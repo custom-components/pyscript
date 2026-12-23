@@ -83,7 +83,9 @@ GENEXP_SCOPE_ATTRS = (
     "genexp_iter",
     "genexp_id",
     "class_sym_table",
+    "class_sym_tables",
     "class_global_names",
+    "class_local_names",
     "loop_scopes",
 )
 
@@ -1064,9 +1066,10 @@ class AstEval:
         self.config_entry = Function.hass.data.get(DOMAIN, {}).get(CONFIG_ENTRY, {})
         self.dec_eval_depth = 0
         self.class_sym_table: SymTable | None = None
-        self.class_sym_tables: list[SymTable] = []
+        self.class_sym_tables: tuple[SymTable, ...] = ()
         self.class_cell: list[type | None] | None = None
         self.class_global_names: set[str] = set()
+        self.class_local_names: set[str] = set()
         self.class_name: str | None = None
         self.loop_scopes: tuple[LoopScope, ...] = ()
         self.class_pending_annotations: list[tuple[str, ast.expr]] = []
@@ -1231,13 +1234,20 @@ class AstEval:
         #
         bases = resolve_bases(orig_bases)
         metaclass, sym_table, keywords = prepare_class(arg.name, bases, keywords)
+        class_local_names: set[str] = set()
+        for arg1 in arg.body:
+            await self.get_names(arg1, local_names=class_local_names)
         self.sym_table_stack.append(self.sym_table)
         self.sym_table = sym_table
         prev_class_sym_table, self.class_sym_table = self.class_sym_table, sym_table
-        self.class_sym_tables.append(sym_table)
+        prev_class_sym_tables, self.class_sym_tables = (
+            self.class_sym_tables,
+            (*self.class_sym_tables, sym_table),
+        )
         class_cell: list[type | None] = [None]
         prev_class_cell, self.class_cell = self.class_cell, class_cell
         prev_class_global_names, self.class_global_names = self.class_global_names, set()
+        prev_class_local_names, self.class_local_names = self.class_local_names, class_local_names
         prev_class_name, self.class_name = self.class_name, arg.name
         prev_pending, self.class_pending_annotations = self.class_pending_annotations, []
         try:
@@ -1250,9 +1260,10 @@ class AstEval:
         finally:
             # restore the enclosing scope even if the class body raises and the exception is caught
             self.class_sym_table = prev_class_sym_table
-            self.class_sym_tables.pop()
+            self.class_sym_tables = prev_class_sym_tables
             self.class_cell = prev_class_cell
             self.class_global_names = prev_class_global_names
+            self.class_local_names = prev_class_local_names
             self.class_name = prev_class_name
             pending, self.class_pending_annotations = self.class_pending_annotations, prev_pending
             self.sym_table = self.sym_table_stack.pop()
@@ -1290,9 +1301,10 @@ class AstEval:
         annotations = cls.__dict__.get("__annotations__")
         if not isinstance(annotations, dict):
             return
+        enclosing_vars = self.enclosing_sym_table() if self.curr_func else {}
         self.sym_table_stack.append(self.sym_table)
         # as in Python, an annotation sees the class's own names first, eg a type alias
-        self.sym_table = {cls_name: cls, **cls.__dict__}
+        self.sym_table = {**enclosing_vars, cls_name: cls, **cls.__dict__}
         try:
             for name, annotation in pending:
                 try:
@@ -1435,17 +1447,19 @@ class AstEval:
         # with enclosing functions). Compile the lambda inside a native function that has those
         # names as its parameters, so Python's compiler works out which of them the lambda reads,
         # exactly as Python would; they become the lambda's free variables, which we bind to the
-        # cells of our EvalLocalVar variables, so the lambda reads their current values.
+        # cells of our EvalLocalVar variables, so the lambda reads their current values. In a
+        # class body, those are the variables of the function the class is in.
         #
         enclosing_names = []
-        if self.in_local_scope():
+        enclosing_sym_table = self.enclosing_sym_table()
+        if enclosing_sym_table is not self.global_sym_table:
             enclosing_names = sorted(
                 name
                 for name in lambda_body_names(arg) - param_names(arg)
-                if isinstance(self.sym_table.get(name), EvalLocalVar)
+                if isinstance(enclosing_sym_table.get(name), EvalLocalVar)
             )
         lambda_code = self.cached_lambda_code(arg, enclosing_names)
-        closure = tuple(self.sym_table[name].get_cell() for name in lambda_code.co_freevars)
+        closure = tuple(enclosing_sym_table[name].get_cell() for name in lambda_code.co_freevars)
         # as in Python, a lambda without defaults has __defaults__ None
         func = FunctionType(lambda_code, self.global_sym_table, None, tuple(defaults) or None, closure)
         if kw_defaults:
@@ -1944,10 +1958,19 @@ class AstEval:
                     return self.global_sym_table[arg.id]
                 raise NameError(f"name '{arg.id}' is not defined")
             #
-            # now check in our current symbol table, and then some other places
+            # now check in our current symbol table, and then some other places; as in Python, a
+            # class body in a function also sees the function's variables, except for the names it binds
             #
-            if arg.id in self.sym_table:
-                val = self.sym_table[arg.id]
+            sym_table = self.sym_table
+            if (
+                in_class
+                and self.curr_func
+                and arg.id not in sym_table
+                and arg.id not in self.class_local_names
+            ):
+                sym_table = self.enclosing_sym_table()
+            if arg.id in sym_table:
+                val = sym_table[arg.id]
                 if isinstance(val, EvalLocalVar):
                     try:
                         return val.cell.cell_contents
@@ -1960,6 +1983,7 @@ class AstEval:
                     else:
                         is_local = (
                             self.curr_func
+                            and not in_class
                             and self.genexp_id is None
                             and arg.id in self.curr_func.local_names
                         )
@@ -1970,7 +1994,7 @@ class AstEval:
             if arg.id in self.local_sym_table:
                 return self.local_sym_table[arg.id]
             if arg.id in self.global_sym_table:
-                if self.curr_func and arg.id in self.curr_func.local_names:
+                if self.curr_func and not in_class and arg.id in self.curr_func.local_names:
                     raise UnboundLocalError(unbound_local_msg(arg.id))
                 return self.global_sym_table[arg.id]
             if arg.id in BUILTIN_AST_FUNCS_FACTORY:

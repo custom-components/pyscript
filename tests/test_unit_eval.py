@@ -8416,6 +8416,201 @@ async def test_closure_scopes_match_python(hass):
     await run_tests_compared_with_python(hass, sources)
 
 
+#
+# the names a class body in a function reads, compared with CPython; each is run as written and
+# with an inner function
+#
+CLASS_BODY_SCOPE_TESTS = [
+    # the function's parameters and variables, in the places a class body reads names
+    """
+def deco(n):
+    return lambda fn: staticmethod(lambda: (n, fn.__name__))
+def f(x, items):
+    limit = 2
+    class A:
+        value = x
+        upper = x.upper()
+        text = f"{x}!"
+        small = [i for i in items if i < limit]
+        big = {i: limit for i in items if i >= limit}
+        lazy = (i for i in items if i < limit)
+        for item in items:
+            last = item + limit
+        def method(self, arg=x):
+            return arg, x
+        @deco(limit)
+        def decorated(self):
+            pass
+    a = A()
+    return A.value, A.upper, A.text, A.small, A.big, list(A.lazy), A.last, a.method(), a.decorated()
+result = f("x", [1, 2, 3])
+""",
+    # each class has the values of the call that created it
+    """
+def f(name):
+    class Handler:
+        title = name.title()
+        def get(self):
+            return self.title, name
+    return Handler
+result = [cls().get() for cls in [f("a"), f("b")]]
+""",
+    # lambdas, which don't see the names of the class body
+    """
+from dataclasses import dataclass, field
+def f(x):
+    @dataclass
+    class A:
+        values: list = field(default_factory=lambda: [x])
+        get = lambda self: x
+        default = staticmethod(lambda arg=x: arg)
+    x += 1
+    return A().values, A().get(), A.default()
+result = f(1)
+""",
+    """
+x = "global"
+def f(y):
+    class A:
+        x = "class"
+        y = "class"
+        get = lambda self: (x, y)
+    return A().get()
+result = f("f")
+""",
+    # a generator expression used in the body of another class, which has a name like one it reads
+    """
+def f(limit):
+    class A:
+        lazy = (i for i in range(5) if i < limit)
+    class B:
+        limit = 100
+        values = list(A.lazy)
+    return B.values
+result = f(2)
+""",
+    # a class in a class, and in a method; neither sees the names of the outer class body
+    """
+name = "global"
+def f(x, name):
+    class A:
+        name = "class"
+        class B:
+            values = x, name
+        def method(self):
+            class C:
+                values = x, name
+            return C.values
+    return A.B.values, A().method()
+result = f("x", "f")
+""",
+    # variables of an outer function
+    """
+def f(x):
+    def mid():
+        class A:
+            value = x
+        return A
+    return mid().value
+result = f("x")
+""",
+    # a name the class body binds itself comes from the class body or the module, not the function
+    """
+x = y = z = "global"
+def f(x, y, z):
+    class A:
+        class Inner:
+            pass
+        x = x
+        if False:
+            y = 1
+        read_y = y
+        z = "class"
+        read_z = z
+        del z
+        read_deleted_z = z
+    return A.x, A.read_y, A.read_z, A.read_deleted_z, x, y, z
+result = f("f", "f", "f")
+""",
+    """
+def f(x):
+    try:
+        class A:
+            x = x
+    except NameError as exc:
+        return type(exc).__name__, str(exc)
+result = f("f")
+""",
+    """
+x = "global"
+def f(x):
+    class A:
+        global x
+        read = x
+        x = "changed"
+    return A.read, x
+result = f("f"), x
+""",
+    # variables without a value are free variables of the class body
+    """
+x = "global"
+def f():
+    result = []
+    for delete in (False, True):
+        try:
+            if delete:
+                x = 1
+                del x
+            class A:
+                value = x
+        except NameError as exc:
+            result.append((type(exc).__name__, str(exc)))
+    return result
+result = f()
+""",
+    # a variable hides a built-in
+    """
+def f(len):
+    class A:
+        value = len
+    return A.value
+result = f("f")
+""",
+    # annotations, also ones that name the class itself
+    """
+from dataclasses import dataclass
+def f(T):
+    @dataclass
+    class Node:
+        value: T
+        other: Node | T | None = None
+    annotations = Node.__annotations__
+    return annotations["value"], annotations["other"] == Node | T | None
+result = f(int)
+""",
+    # classes whose metaclass reads the class body
+    """
+from enum import Enum
+from typing import NamedTuple
+def f(first):
+    class Color(Enum):
+        RED = first
+        BLUE = first + 1
+    class Point(NamedTuple):
+        x: int
+        y: int = first
+    return Color.BLUE.value, tuple(Point(1))
+result = f(5)
+""",
+]
+
+
+async def test_class_body_scopes_match_python(hass):
+    """Test that a class body in a function reads the function's variables, compared with CPython."""
+    sources = CLASS_BODY_SCOPE_TESTS + [with_inner_function(source) for source in CLASS_BODY_SCOPE_TESTS]
+    await run_tests_compared_with_python(hass, sources)
+
+
 # scripts compared with CPython; the first 44 came with the first version of this change
 STOP_ITERATION_TESTS = [
     """
