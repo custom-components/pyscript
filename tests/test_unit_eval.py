@@ -8532,6 +8532,19 @@ def f(x, y, z):
     return A.x, A.read_y, A.read_z, A.read_deleted_z, x, y, z
 result = f("f", "f", "f")
 """,
+    # ... also if it's bound in a method's defaults, or in the bases and keywords of a nested class
+    """
+w = x = y = z = "global"
+def f(w, x, y, z):
+    class A:
+        read = w, x, y, z
+        def method(self, arg=(w := 1), *, kwarg=(x := 2)):
+            return arg, kwarg
+        class B((y := dict), metaclass=(z := type)):
+            pass
+    return A.read, A().method(), A.w, A.x, A.y, A.z, w, x, y, z
+result = f("f", "f", "f", "f")
+""",
     """
 def f(x):
     try:
@@ -8587,6 +8600,21 @@ def f(T):
     annotations = Node.__annotations__
     return annotations["value"], annotations["other"] == Node | T | None
 result = f(int)
+""",
+    """
+T = U = str
+def f(T, U):
+    def mid():
+        class Node:
+            global U
+            T = float
+            del T
+            read_t: Node | T
+            read_u: Node | U
+        annotations = Node.__annotations__
+        return annotations["read_t"] == Node | str, annotations["read_u"] == Node | str, T, U
+    return mid()
+result = f(int, int)
 """,
     # classes whose metaclass reads the class body
     """

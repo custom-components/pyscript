@@ -1234,9 +1234,10 @@ class AstEval:
         #
         bases = resolve_bases(orig_bases)
         metaclass, sym_table, keywords = prepare_class(arg.name, bases, keywords)
+        # the names the body binds or declares global, which aren't the enclosing function's variables
         class_local_names: set[str] = set()
         for arg1 in arg.body:
-            await self.get_names(arg1, local_names=class_local_names)
+            await self.get_names(arg1, global_names=class_local_names, local_names=class_local_names)
         self.sym_table_stack.append(self.sym_table)
         self.sym_table = sym_table
         prev_class_sym_table, self.class_sym_table = self.class_sym_table, sym_table
@@ -1290,18 +1291,24 @@ class AstEval:
             cls = await cls
         class_cell[0] = cls
         if pending:
-            await self.eval_pending_annotations(cls, arg.name, pending)
+            await self.eval_pending_annotations(cls, arg.name, pending, class_local_names)
         for dec_func in reversed(decorators):
             cls = await self.call_func(dec_func, None, cls)
         # as in Python, the name is bound only once the class has been created
         self.assign_name(arg.name, cls)
 
-    async def eval_pending_annotations(self, cls, cls_name, pending):
+    async def eval_pending_annotations(self, cls, cls_name, pending, class_local_names):
         """Evaluate class annotations that named the class itself, now that it exists."""
         annotations = cls.__dict__.get("__annotations__")
         if not isinstance(annotations, dict):
             return
-        enclosing_vars = self.enclosing_sym_table() if self.curr_func else {}
+        enclosing_vars = {}
+        if self.curr_func:
+            enclosing_vars = {
+                name: var
+                for name, var in self.enclosing_sym_table().items()
+                if name not in class_local_names
+            }
         self.sym_table_stack.append(self.sym_table)
         # as in Python, an annotation sees the class's own names first, eg a type alias
         self.sym_table = {**enclosing_vars, cls_name: cls, **cls.__dict__}
@@ -2766,8 +2773,13 @@ class AstEval:
             elif cls_name in {"FunctionDef", "ClassDef", "AsyncFunctionDef"}:
                 local_names.add(arg.name)
                 names.add(arg.name)
-                for dec in arg.decorator_list:
-                    await self.get_names_set(dec, names, nonlocal_names, global_names, local_names)
+                # a function's defaults and a class's bases and keywords are in this scope, like decorators
+                if cls_name == "ClassDef":
+                    exprs = [*arg.decorator_list, *arg.bases, *arg.keywords]
+                else:
+                    exprs = [*arg.decorator_list, *arg.args.defaults, *filter(None, arg.args.kw_defaults)]
+                for expr in exprs:
+                    await self.get_names_set(expr, names, nonlocal_names, global_names, local_names)
                 #
                 # find unbound names from the body of the function or class; a name a nested
                 # function declares nonlocal comes from outside, even if it assigns it
