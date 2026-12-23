@@ -2376,17 +2376,30 @@ class AstEval:
     async def ast_call(self, arg):
         """Evaluate function call."""
         func = await self.aeval(arg.func)
-        # as in Python, the positional arguments are evaluated first, even a *args after a keyword
-        args = await self.eval_elt_list(arg.args)
+        #
+        # as in Python, the positional arguments are evaluated first, even a *args after a keyword;
+        # a *args which is the only positional argument is unpacked after the keywords
+        #
+        only_star = len(arg.args) == 1 and isinstance(arg.args[0], ast.Starred)
+        if only_star:
+            args = await self.aeval(arg.args[0].value)
+        else:
+            args = await self.eval_elt_list(arg.args)
         kwargs = {}
         for kw_arg in arg.keywords:
             val = await self.aeval(kw_arg.value)
+            if kw_arg.arg is None and not hasattr(val, "keys"):
+                raise TypeError(
+                    f"{ast.unparse(arg.func)}() argument after ** must be a mapping, not {type(val).__name__}"
+                )
             for name, value in dict(val).items() if kw_arg.arg is None else [(kw_arg.arg, val)]:
                 if name in kwargs:
                     raise TypeError(
                         f"{ast.unparse(arg.func)}() got multiple values for keyword argument '{name}'"
                     )
                 kwargs[name] = value
+        if only_star:
+            args = tuple(args)
         #
         # try to deduce function name, although this only works in simple cases
         #

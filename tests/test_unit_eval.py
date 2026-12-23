@@ -225,6 +225,18 @@ def func(*args, **kwargs):
             [1, 3, 2, 4, 5, "a", 6, "b", 7],
         ],
     ],
+    [
+        """
+items = [1]
+def add():
+    items.append(len(items) + 1)
+    return 0
+def func(*args, **kwargs):
+    return args
+[func(*items, a=add()), func(0, *items, a=add()), func(*items, **{"a": add()})]
+""",
+        [(1, 2), (0, 1, 2), (1, 2, 3, 4)],
+    ],
     ["[*iter([1, 2, 3])]", [1, 2, 3]],
     ["{*iter([1, 2, 3])}", {1, 2, 3}],
     ["[x for x in []]", []],
@@ -2650,6 +2662,10 @@ evalTestsExceptions = [
     [
         "def func(**kwargs):\n    pass\nfunc(**{'a': 1}, **{'a': 2})",
         ED(TypeError, "func() got multiple values for keyword argument 'a'", lineno=3, end_col_offset=28),
+    ],
+    [
+        "def func(**kwargs):\n    pass\nfunc(**[('a', 1)])",
+        ED(TypeError, "func() argument after ** must be a mapping, not list", lineno=3, end_col_offset=18),
     ],
     [
         "def func(*a, b):\n    pass\nfunc(1, 2)",
