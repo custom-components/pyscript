@@ -4,6 +4,7 @@ import ast
 import asyncio
 import builtins
 from collections.abc import Iterator, MutableMapping
+import contextlib
 import copy
 import functools
 import importlib
@@ -15,8 +16,16 @@ import operator
 import sys
 import time
 import traceback
-from types import CellType, CodeType, FunctionType, MethodType, TracebackType
-from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
+from types import (
+    CellType,
+    CodeType,
+    FunctionType,
+    MethodType,
+    TracebackType,
+    prepare_class,
+    resolve_bases,
+)
+from typing import TYPE_CHECKING, Any, ClassVar, NoReturn, get_origin
 import weakref
 
 from .const import (
@@ -1211,14 +1220,14 @@ class AstEval:
 
     async def ast_classdef(self, arg):
         """Evaluate class definition."""
-        bases = [(await self.aeval(base)) for base in arg.bases]
+        orig_bases = tuple(await self.eval_elt_list(arg.bases))
         keywords = {kw.arg: await self.aeval(kw.value) for kw in arg.keywords}
-        metaclass = keywords.pop("metaclass", type(bases[0]) if bases else type)
-
-        if hasattr(metaclass, "__prepare__"):
-            sym_table = metaclass.__prepare__(arg.name, tuple(bases), **keywords)
-        else:
-            sym_table = {}
+        #
+        # as in Python, a base like NamedTuple or Generic[T] is replaced by the classes it stands for,
+        # and the most derived metaclass of all the bases is used (eg, EnumType for (str, Enum))
+        #
+        bases = resolve_bases(orig_bases)
+        metaclass, sym_table, keywords = prepare_class(arg.name, bases, keywords)
         self.sym_table_stack.append(self.sym_table)
         self.sym_table = sym_table
         prev_class_sym_table, self.class_sym_table = self.class_sym_table, sym_table
@@ -1256,8 +1265,13 @@ class AstEval:
             #
             sym_table["__init__evalfunc_wrap__"] = sym_table["__init__"]
             del sym_table["__init__"]
+        if bases is not orig_bases:
+            sym_table["__orig_bases__"] = orig_bases
+            # NamedTuple reads it from here; this is what type() sets for the other classes
+            if "__module__" not in sym_table:
+                sym_table["__module__"] = __name__
         # create the class like any other instance, so a pyscript metaclass __new__ or __init__ is called
-        cls = await self.call_func(metaclass, None, arg.name, tuple(bases), sym_table, **keywords)
+        cls = await self.call_func(metaclass, None, arg.name, bases, sym_table, **keywords)
         if inspect.iscoroutine(cls):
             cls = await cls
         class_cell[0] = cls
@@ -2499,6 +2513,18 @@ class AstEval:
                 return await method.call(self, *args, **kwargs)
         if func is super and not args and not kwargs:
             return super(*self.super_args())
+        origin = get_origin(func)
+        if inspect.isclass(origin) and (
+            self.class_init(origin.__mro__) is not None or is_pyscript_func(origin.__new__)
+        ):
+            #
+            # eg, Box[int](): Python would call the class itself, without our __init__ or __new__,
+            # so create the instance here, and then set __orig_class__ as Python does
+            #
+            inst = await self.call_func(origin, func_name, *args, **kwargs)
+            with contextlib.suppress(Exception):
+                inst.__orig_class__ = func
+            return inst
         if inspect.isclass(func):
             init_func = self.class_init(func.__mro__)
             new_func = func.__new__
@@ -2511,13 +2537,13 @@ class AstEval:
                     inst = func()
                     await self.bind_init(init_func, inst, type(inst)).call(self, *args, **kwargs)
                     return inst
-            elif init_func is not None or isinstance(new_func, (EvalFunc, EvalFuncVar)):
+            elif init_func is not None or is_pyscript_func(new_func):
                 #
                 # Python can't call our async __init__ or __new__, so create the instance
                 # like type.__call__ does: call __new__, and then __init__ if __new__
                 # returned an instance of the class
                 #
-                if isinstance(new_func, (EvalFunc, EvalFuncVar)):
+                if is_pyscript_func(new_func):
                     inst = await new_func.call(self, func, *args, **kwargs)
                 elif new_func is object.__new__:
                     # object.__new__ rejects extra arguments, since our __init__ is renamed

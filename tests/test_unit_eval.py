@@ -470,6 +470,137 @@ class HState(Enum):
     ],
     [
         """
+from enum import Enum
+
+class Mode(str, Enum):
+    HEAT = "heat"
+    COOL = "cool"
+
+class Level(int, Enum):
+    LOW = 1
+    HIGH = 2
+
+[Mode.HEAT == "heat", Mode("cool").name, [mode.value for mode in Mode], Level.LOW < Level.HIGH]
+""",
+        [True, "COOL", ["heat", "cool"], True],
+    ],
+    [
+        """
+class Meta(type):
+    pass
+
+class Plain:
+    pass
+
+class WithMeta(metaclass=Meta):
+    pass
+
+class Both(Plain, WithMeta):
+    pass
+
+bases = [Plain, WithMeta]
+class Star(*bases):
+    pass
+
+[type(Both) is Meta, type(Star) is Meta, Star.__bases__ == (Plain, WithMeta)]
+""",
+        [True, True, True],
+    ],
+    [
+        """
+from typing import NamedTuple
+
+class Reading(NamedTuple):
+    entity: str
+    value: float = 0.5
+
+    def label(self):
+        return f"{self.entity}={self.value}"
+
+r = Reading("sensor.t")
+[r == ("sensor.t", 0.5), r._fields, r.label(), r._replace(value=2).label()]
+""",
+        [True, ("entity", "value"), "sensor.t=0.5", "sensor.t=2"],
+    ],
+    [
+        """
+from typing import TypedDict
+
+class Options(TypedDict, total=False):
+    delay: int
+
+[Options(delay=5), Options.__total__, list(Options.__annotations__)]
+""",
+        [{"delay": 5}, False, ["delay"]],
+    ],
+    [
+        """
+from typing import Generic, TypeVar
+
+T = TypeVar("T")
+
+class Box(Generic[T]):
+    def __init__(self, value):
+        self.value = value
+
+class Names(list[str]):
+    def joined(self):
+        return "+".join(self)
+
+[
+    Box(3).value,
+    Box.__orig_bases__ == (Generic[T],),
+    Box.__parameters__ == (T,),
+    Names(["a", "b"]).joined(),
+    Names.__bases__,
+]
+""",
+        [3, True, True, "a+b", (list,)],
+    ],
+    [
+        """
+from typing import Generic, TypeVar
+
+T = TypeVar("T")
+
+class Box(Generic[T]):
+    def __init__(self, value=7):
+        self.value = value
+
+class SubBox(Box[T]):
+    pass
+
+class NewBox(Generic[T]):
+    def __new__(cls, value=7):
+        self = super().__new__(cls)
+        self.value = value
+        return self
+
+class SlotBox(Generic[T]):
+    __slots__ = ("value",)
+
+    def __init__(self, value):
+        self.value = value
+
+class Names(list[T]):
+    def __init__(self, *names):
+        super().__init__(names)
+
+IntBox = Box[int]
+boxes = [Box[int](3), IntBox(value=4), IntBox(), SubBox[int](5), NewBox[int](6), NewBox[int](), SlotBox[int](8)]
+[
+    [box.value for box in boxes],
+    [type(box) for box in boxes] == [Box, Box, Box, SubBox, NewBox, NewBox, SlotBox],
+    [box.__orig_class__ for box in boxes[:-1]]
+    == [Box[int], Box[int], Box[int], SubBox[int], NewBox[int], NewBox[int]],
+    hasattr(boxes[-1], "__orig_class__"),
+    Names[str]("a", "b"),
+]
+""",
+        [[3, 4, 7, 5, 6, 7, 8], True, True, False, ["a", "b"]],
+    ],
+    [
+        """
 class Device:
     def greet(self, name):
         return f"hi {name} from {self.__class__.__name__}"
@@ -4593,7 +4724,10 @@ class Outer(metaclass=NoKeysMeta):
         pass
     v = 3
 
-res = [Outer.v, Outer.Inner is not None]
+class Numbers(list[int], metaclass=NoKeysMeta):
+    pass
+
+res = [Outer.v, Outer.Inner is not None, Numbers([1, 2]), Numbers.__orig_bases__ == (list[int],)]
 """
 
 
@@ -4612,7 +4746,7 @@ async def test_nested_class_prepare_without_keys(hass):
     Function.install_ast_funcs(ast)
     ast.parse(NESTED_PREPARE_SOURCE)
     await ast.eval()
-    assert global_ctx.global_sym_table["res"] == expected_ns["res"] == [3, True]
+    assert global_ctx.global_sym_table["res"] == expected_ns["res"] == [3, True, [1, 2], True]
 
     await Function.waiter_sync()
     await Function.waiter_stop()

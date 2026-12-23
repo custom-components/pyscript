@@ -2791,6 +2791,8 @@ it doesn't faithfully mimic Python.  Here are some areas where pyscript differs 
   - a metaclass ``__call__`` of a class with a pyscript ``__init__`` is called without the constructor's
     arguments, and the ``__init__`` is then called with them, on every call (so a singleton metaclass
     runs ``__init__`` again each time).
+  - Python calls the ``__init__`` or ``__new__`` of an ``Enum`` itself while it creates the class, so
+    decorate them with ``@pyscript_compile``.
 - The ``import`` function in ``pyscript`` fails to import certain complex packages. This is an open bug and
   it would be great if someone with some Python expertise could help fix it. In the meantime, the workaround
   is to import the module in a native Python file, and then import that shim module into pyscript.
