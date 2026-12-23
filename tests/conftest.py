@@ -118,13 +118,11 @@ class PyscriptFixture:
         with (
             patch("custom_components.pyscript.os_path_isdir", return_value=True),
             patch("custom_components.pyscript.glob.iglob") as mock_glob,
-            patch("custom_components.pyscript.global_ctx.open", mock_open),
-            patch("custom_components.pyscript.open", mock_open),
+            patch("custom_components.pyscript.source.open", mock_open),
             patch("custom_components.pyscript.decorator_abc.dt_now", return_value=first_value),
             patch("homeassistant.config.load_yaml_config_file", return_value=yaml_config),
             patch("custom_components.pyscript.watchdog_start", return_value=None),
-            patch("custom_components.pyscript.os.path.getmtime", return_value=1000),
-            patch("custom_components.pyscript.global_ctx.os.path.getmtime", return_value=1000),
+            patch("custom_components.pyscript.source.os.path.getmtime", return_value=1000),
             patch("custom_components.pyscript.install_requirements", return_value=None),
             patch("custom_components.pyscript.global_ctx.os_path_isfile") as mock_isfile,
         ):

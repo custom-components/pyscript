@@ -15,6 +15,7 @@ from .decorator import DecoratorRegistry, FunctionDecoratorManager
 from .decorator_abc import Decorator, DecoratorManagerStatus
 from .eval import AstEval, EvalFuncVar, SymTable
 from .function import Function
+from .source import FileSource
 
 _LOGGER = logging.getLogger(LOGGER_PATH + ".global_ctx")
 
@@ -29,8 +30,6 @@ class GlobalContext:
         manager: type["GlobalContextMgr"] | None = None,
         rel_import_path: str | None = None,
         app_config: dict[str, Any] | None = None,
-        source: str | None = None,
-        mtime: float | None = None,
     ) -> None:
         """Initialize GlobalContext."""
         self.name: str = name
@@ -44,9 +43,8 @@ class GlobalContext:
         self.rel_import_path: str | None = rel_import_path
         # the base the old rules used for relative imports, kept as a fallback for now
         self.legacy_rel_import_path: str | None = rel_import_path
-        self.source: str | None = source
-        self.file_path: str | None = None
-        self.mtime: float | None = mtime
+        # the snapshot load_file() ran, which reload compares with the file; None for a Jupyter session
+        self.file: FileSource | None = None
         self.app_config = app_config
         self.imports: set[str] = set()
         config_entry: ConfigEntry = Function.hass.data.get(DOMAIN, {}).get(CONFIG_ENTRY, {})
@@ -108,21 +106,13 @@ class GlobalContext:
         """Return the global symbol table."""
         return self.global_sym_table
 
-    def get_source(self) -> str | None:
-        """Return the source code."""
-        return self.source
-
     def get_app_config(self) -> dict[str, Any] | None:
         """Return the app config."""
         return self.app_config
 
-    def get_mtime(self) -> float | None:
-        """Return the mtime."""
-        return self.mtime
-
     def get_file_path(self) -> str | None:
         """Return the file path."""
-        return self.file_path
+        return self.file.name if self.file else None
 
     def get_imports(self) -> set[str]:
         """Return the imports."""
@@ -254,7 +244,8 @@ class GlobalContext:
             global_ctx.legacy_rel_import_path = path
         global_ctx.set_auto_start(self.auto_start)
         try:
-            await self.manager.load_file(global_ctx, file_path)
+            file = await Function.hass.async_add_executor_job(FileSource.read, file_path)
+            await self.manager.load_file(global_ctx, file)
         except Exception:
             _LOGGER.error(
                 "module_import: failed to load module %s, ctx = %s, path = %s",
@@ -362,28 +353,8 @@ class GlobalContextMgr:
                 return name
 
     @classmethod
-    async def load_file(
-        cls, global_ctx: GlobalContext, file_path: str, source: str | None = None, reload: bool = False
-    ) -> None:
-        """Load, parse and run the given script file."""
-
-        mtime = None
-        if source is None:
-
-            def read_file(path: str) -> tuple[str | None, float]:
-                try:
-                    with open(path, encoding="utf-8") as file_desc:
-                        source = file_desc.read()
-                    return source, os.path.getmtime(path)
-                except Exception as exc:
-                    _LOGGER.error("%s", exc)
-                    return None, 0
-
-            source, mtime = await Function.hass.async_add_executor_job(read_file, file_path)
-
-        if source is None:
-            return
-
+    async def load_file(cls, global_ctx: GlobalContext, file: FileSource, reload: bool = False) -> None:
+        """Parse and run a script or module from a snapshot of its file."""
         ctx_curr = cls.get(global_ctx.get_name())
         if ctx_curr:
             # stop triggers and destroy old global context
@@ -393,14 +364,11 @@ class GlobalContextMgr:
         #
         # create new ast eval context and parse source file
         #
-        ast_ctx = AstEval(global_ctx.get_name(), global_ctx)
+        ast_ctx = AstEval(global_ctx, file)
         Function.install_ast_funcs(ast_ctx)
-        global_ctx.source = source
-        global_ctx.file_path = file_path
-        if mtime is not None:
-            global_ctx.mtime = mtime
+        global_ctx.file = file
         try:
-            ast_ctx.parse(source, filename=file_path)
+            ast_ctx.parse()
             await ast_ctx.eval()
         except Exception as e:
             global_ctx.stop()
@@ -408,4 +376,4 @@ class GlobalContextMgr:
             raise
         cls.set(global_ctx.get_name(), global_ctx)
 
-        _LOGGER.info("%s %s", "Reloaded" if reload else "Loaded", file_path)
+        _LOGGER.info("%s %s", "Reloaded" if reload else "Loaded", file.name)

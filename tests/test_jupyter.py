@@ -15,8 +15,11 @@ import pytest
 
 from custom_components.pyscript import decorator_abc
 from custom_components.pyscript.const import DOMAIN, FOLDER
+from custom_components.pyscript.eval import EvalExceptionFormatter
 from custom_components.pyscript.function import Function
-from custom_components.pyscript.jupyter_kernel import DEFAULT_BIND_ADDRESS, Kernel, ZmqSocket
+from custom_components.pyscript.global_ctx import GlobalContext, GlobalContextMgr
+from custom_components.pyscript.jupyter_kernel import DEFAULT_BIND_ADDRESS, JupyterAstEval, Kernel, ZmqSocket
+from custom_components.pyscript.source import Source
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
 from homeassistant.setup import async_setup_component
 
@@ -134,9 +137,8 @@ async def setup_script(hass, now, source, no_connect=False, config=None):
     with (
         patch("custom_components.pyscript.os.path.isdir", return_value=True),
         patch("custom_components.pyscript.glob.iglob") as mock_glob,
-        patch("custom_components.pyscript.global_ctx.open", mock_open),
+        patch("custom_components.pyscript.source.open", mock_open),
         patch("custom_components.pyscript.decorator_abc.dt_now", return_value=now),
-        patch("custom_components.pyscript.open", mock_open),
         patch(
             "homeassistant.config.load_yaml_config_file",
             return_value={DOMAIN: config} if config else {},
@@ -146,8 +148,7 @@ async def setup_script(hass, now, source, no_connect=False, config=None):
             return_value=None,
         ),
         patch("custom_components.pyscript.watchdog_start", return_value=None),
-        patch("custom_components.pyscript.os.path.getmtime", return_value=1000),
-        patch("custom_components.pyscript.global_ctx.os.path.getmtime", return_value=1000),
+        patch("custom_components.pyscript.source.os.path.getmtime", return_value=1000),
         patch("custom_components.pyscript.global_ctx.os_path_isfile") as mock_isfile,
     ):
         mock_isfile.side_effect = isfile_side_effect
@@ -265,6 +266,61 @@ async def shell_msg(sock, msg_type, msg_content, execute=False):
     assert status_msg["content"]["execution_state"] == "idle"
 
     return reply_msg
+
+
+def jupyter_ast(name: str) -> JupyterAstEval:
+    """Create the interpreter of a Jupyter session, as jupyter_kernel_start does."""
+    global_ctx = GlobalContext(name, global_sym_table={"__name__": name})
+    ast_ctx = JupyterAstEval(global_ctx, Source(name, ""))
+    Function.install_ast_funcs(ast_ctx)
+    return ast_ctx
+
+
+async def test_jupyter_source_after_context_switch(pyscript):
+    """Code from a cell keeps the cell's source after switching to a script's globals."""
+    await pyscript.start("pass")
+    ctx = jupyter_ast("jupyter_test")
+    await ctx.execute_cell("""pyscript.set_global_ctx("file.hello")
+
+def f():
+    return 1 / 0
+""")
+    assert ctx.global_ctx is GlobalContextMgr.get("file.hello")
+    with pytest.raises(ZeroDivisionError) as exc:
+        await ctx.execute_cell("f()")
+    frames = [
+        (frame.filename, frame.lineno, frame.line) for frame in EvalExceptionFormatter(exc.value).stack
+    ]
+    assert frames == [("jupyter_test", 1, "f()"), ("jupyter_test", 4, "return 1 / 0")]
+
+
+async def test_jupyter_source_across_cells(pyscript):
+    """A nested function's traceback shows its definition in the earlier cell."""
+    await pyscript.start("pass")
+    ctx = jupyter_ast("jupyter_test")
+    await ctx.execute_cell("""
+def make():
+    def f():
+        return 1 / 0
+    return f
+""")
+    source = ctx.source
+    with pytest.raises(ZeroDivisionError) as exc:
+        await ctx.execute_cell("make()()")
+    assert ctx.source is not source
+    assert ctx.global_sym_table["make"].get_func().source is source
+    assert "return 1 / 0" in "".join(EvalExceptionFormatter(exc.value).format())
+
+
+async def test_jupyter_syntax_error_drops_previous_cell(pyscript):
+    """A cell that fails to parse leaves no AST of the previous cell to run again."""
+    await pyscript.start("pass")
+    ctx = jupyter_ast("jupyter_test")
+    await ctx.execute_cell("xs = [1]")
+    with pytest.raises(SyntaxError):
+        await ctx.execute_cell("oops =")
+    assert ctx.source.text == "oops ="
+    assert ctx.ast is None
 
 
 @pytest.mark.asyncio
@@ -418,7 +474,7 @@ async def test_jupyter_kernel_msgs(hass, caplog, socket_enabled):
     for content in [reply["content"], error["content"]]:
         assert [content["ename"], content["evalue"]] == ["StopIteration", "5"]
         assert content["traceback"][-2:] == [
-            '  File "jupyter_0", line 2, in None\n    raise StopIteration(5)\n',
+            '  File "jupyter_0", line 2, in <module>\n    raise StopIteration(5)\n',
             "StopIteration: 5\n",
         ]
         assert "RuntimeError" not in "".join(content["traceback"])
@@ -554,11 +610,18 @@ async def test_jupyter_kernel_global_ctx_func(hass, caplog, socket_enabled):
     assert len(ctx_list) == 2
     assert ctx_list[0].startswith("jupyter_")
     assert ctx_list[1] == "file.hello"
+    script = GlobalContextMgr.get("file.hello")
+    script_file = script.file
 
     reply = await shell_msg(
         sock, "execute_request", {"code": "pyscript.set_global_ctx('file.hello'); 456"}, execute=True
     )
     assert literal_eval(reply["content"]["data"]["text/plain"]) == 456
+
+    # the cell is named after the session and leaves the script's file alone
+    reply = await shell_msg(sock, "execute_request", {"code": "x ="}, execute=True)
+    assert reply["content"]["evalue"] == f"invalid syntax ({ctx_list[0]}, line 1)"
+    assert script.file is script_file
 
     await shutdown(sock)
 
