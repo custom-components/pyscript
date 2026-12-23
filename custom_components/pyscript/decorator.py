@@ -27,6 +27,16 @@ from .state import State
 
 _LOGGER = logging.getLogger(__name__)
 
+WAIT_UNTIL_KWARG_ALIASES = {
+    "webhook_trigger": {
+        "local_only": "webhook_local_only",
+        "methods": "webhook_methods",
+    },
+    "mqtt_trigger": {
+        "encoding": "mqtt_trigger_encoding",
+    },
+}
+
 LEGACY_WAIT_UNTIL_ARGS = [
     "state_trigger",
     "state_check_now",
@@ -153,6 +163,10 @@ class DecoratorRegistry:
                 if key in kwargs:
                     dec_kwargs[key] = kwargs[key]
                     found_args.add(key)
+                elif alias := WAIT_UNTIL_KWARG_ALIASES.get(dec_name, {}).get(key):
+                    if alias in kwargs:
+                        dec_kwargs[key] = kwargs[alias]
+                        found_args.add(alias)
             dec = dec_class(dec_args, dec_kwargs)
             dec.set_origin(ast_ctx)
             dm.add(dec)

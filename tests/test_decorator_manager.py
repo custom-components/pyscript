@@ -29,6 +29,7 @@ from custom_components.pyscript.decorator_abc import (
     DispatchData,
     TriggerDecorator,
     TriggerHandlerDecorator,
+    WaitUntilDecorator,
 )
 import custom_components.pyscript.decorators.base as decorators_base_module
 from custom_components.pyscript.decorators.base import (
@@ -623,6 +624,69 @@ async def test_wait_until_rejects_unsupported_decorators(hass, name):
 
     with pytest.raises(TypeError, match=rf"task.wait_until\(\) doesn't support {name}"):
         await DecoratorRegistry.wait_until(DummyAstCtx(), **{name: "anything"})
+
+
+class LegacyWebhookTrigger(WaitUntilDecorator):
+    """Webhook trigger stub for testing legacy wait_until kwargs."""
+
+    name = "webhook_trigger"
+    args_schema = vol.Schema([str])
+    kwargs_schema = vol.Schema(
+        {
+            vol.Optional("local_only"): bool,
+            vol.Optional("methods"): list,
+        }
+    )
+
+
+class LegacyMQTTTrigger(WaitUntilDecorator):
+    """MQTT trigger stub for testing legacy wait_until kwargs."""
+
+    name = "mqtt_trigger"
+    args_schema = vol.Schema([str])
+    kwargs_schema = vol.Schema({vol.Optional("encoding"): str})
+
+
+@pytest.mark.asyncio
+async def test_wait_until_accepts_legacy_prefixed_kwargs(hass):
+    """task.wait_until should accept the documented prefixed trigger kwargs."""
+    DecoratorManager.hass = hass
+    set_registry_decorators(
+        {
+            "webhook_trigger": LegacyWebhookTrigger,
+            "mqtt_trigger": LegacyMQTTTrigger,
+        }
+    )
+    captured = {}
+
+    async def record_validate(self):
+        await original_validate(self)
+        for dec in self.get_decorators(WaitUntilDecorator):
+            captured[dec.name] = dict(dec.kwargs)
+
+    async def noop_start(self):
+        return None
+
+    async def noop_wait(self):
+        return {}
+
+    original_validate = WaitUntilDecoratorManager.validate
+    with (
+        patch.object(WaitUntilDecoratorManager, "validate", record_validate),
+        patch.object(WaitUntilDecoratorManager, "start", noop_start),
+        patch.object(WaitUntilDecoratorManager, "wait_until", noop_wait),
+    ):
+        await DecoratorRegistry.wait_until(
+            DummyAstCtx(),
+            webhook_trigger="wu_hook",
+            webhook_local_only=False,
+            webhook_methods=["GET"],
+            mqtt_trigger="topic",
+            mqtt_trigger_encoding="latin-1",
+        )
+
+    assert captured["webhook_trigger"] == {"local_only": False, "methods": ["GET"]}
+    assert captured["mqtt_trigger"] == {"encoding": "latin-1"}
 
 
 @pytest.mark.asyncio
