@@ -146,7 +146,11 @@ class GlobalContext:
         for folder in ("apps", "modules"):
             ctx = self.find_module_ctx(f"{folder}.{package.__name__}")
             if ctx and ctx.module is package and ctx.file and ctx.file.name.endswith("/__init__.py"):
-                return await self.module_import(name, 0, package_path=ctx.rel_import_path)
+                mod = await self.module_import(name, 0, package_path=ctx.rel_import_path)
+                if mod and self.manager.get(f"{ctx.name}.{name}"):
+                    # as in Python, the package has the submodule as an attribute once it is loaded
+                    setattr(package, name, mod)
+                return mod
         return None
 
     async def module_import(
@@ -188,32 +192,36 @@ class GlobalContext:
             if self.rel_import_path is None:
                 raise ImportError("attempted relative import with no known parent package")
 
-            def base_path(path: str) -> str:
+            def base_path(path: str) -> str | None:
                 path = path.removesuffix("/__init__")
                 for _ in range(import_level - 1):
                     path = os.path.dirname(path)
                     if path.find("/") < 0:
-                        raise ImportError("attempted relative import above parent package")
+                        return None  # above the parent package
                 return path
 
             path = base_path(self.rel_import_path)
-            file_paths = candidates(path)
-            try:
-                legacy_path = base_path(self.legacy_rel_import_path or self.rel_import_path)
-            except ImportError:
-                legacy_path = path
-            if legacy_path != path:
+            legacy_path = base_path(self.legacy_rel_import_path or self.rel_import_path)
+            if path is None and legacy_path is None:
+                raise ImportError("attempted relative import above parent package")
+            if path is not None:
+                file_paths = candidates(path)
+            if legacy_path is not None and legacy_path != path:
                 legacy_file_paths = candidates(legacy_path)
 
         else:
+            # relative imports in a module of a package start from the folder of the package
+            parent_path = os.path.dirname(module_path)
             if self.rel_import_path is not None and self.rel_import_path.startswith("apps/"):
                 ctx_name = f"apps.{module_name}"
                 file_paths.append((ctx_name, f"apps/{module_path}/__init__.py", f"apps/{module_path}"))
-                file_paths.append((ctx_name, f"apps/{module_path}.py", f"apps/{module_path}"))
+                file_paths.append((ctx_name, f"apps/{module_path}.py", f"apps/{parent_path or module_path}"))
 
             ctx_name = f"modules.{module_name}"
             file_paths.append((ctx_name, f"modules/{module_path}/__init__.py", f"modules/{module_path}"))
-            file_paths.append((ctx_name, f"modules/{module_path}.py", None))
+            file_paths.append(
+                (ctx_name, f"modules/{module_path}.py", f"modules/{parent_path}" if parent_path else None)
+            )
 
         def find_loaded(file_paths: list[tuple[str, str, str | None]]) -> ModuleType | None:
             for ctx_name, _, _ in file_paths:
@@ -262,9 +270,13 @@ class GlobalContext:
         global_ctx = GlobalContext(
             ctx_name, global_sym_table=mod.__dict__, manager=self.manager, rel_import_path=rel_import_path
         )
-        if import_level > 0 and not file_path.endswith("/__init__.py"):
-            # with the old rules, a plain module's relative imports started where this one did
-            global_ctx.legacy_rel_import_path = path
+        if not file_path.endswith("/__init__.py"):
+            # with the old rules, a plain module's relative imports started where this one did,
+            # or from a folder with the module's name if an app imported it by its full name
+            if import_level > 0:
+                global_ctx.legacy_rel_import_path = path
+            elif ctx_name.startswith("apps.") and package_path is None:
+                global_ctx.legacy_rel_import_path = f"apps/{module_path}"
         global_ctx.set_auto_start(self.auto_start)
         global_ctx.module = mod
         global_ctx.importer = self

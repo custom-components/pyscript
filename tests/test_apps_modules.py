@@ -680,6 +680,71 @@ def startup():
 
 
 @pytest.mark.asyncio
+async def test_from_package_import_does_not_use_old_rules(pyscript, caplog):
+    """The old rules for relative imports don't apply to a submodule imported from its package."""
+    apps = {"myapp": {}}
+    pyscript.config = {DOMAIN: {"apps": apps}}
+    pyscript.yaml_config = {DOMAIN: {"apps": apps}}
+    pyscript.add_files(
+        {
+            "apps/myapp/__init__.py": """
+from myapp import sub
+
+@time_trigger("startup")
+def startup():
+    pyscript.done = sub.error
+""",
+            "apps/myapp/sub.py": """
+try:
+    from .helper import VALUE
+except ImportError as exc:
+    error = str(exc)
+""",
+            "apps/sub/helper.py": "VALUE = 'unrelated'",
+        }
+    )
+    await pyscript.start()
+    await pyscript.wait_done("import from helper not allowed")
+    assert "only with the old rules" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_submodule_is_attribute_of_its_package(pyscript):
+    """A package has a submodule imported from it as an attribute, but only once it is loaded."""
+    pyscript.add_files(
+        {
+            "modules/pkg/__init__.py": "",
+            "modules/pkg/sub.py": "VALUE = 5",
+            "modules/pkg/broken.py": """
+from pkg import circle
+
+raise ValueError("broken")
+""",
+            "modules/pkg/circle.py": "from pkg import broken",
+            "hello.py": """
+import pkg
+from pkg import sub
+
+errors = []
+for _ in range(2):
+    try:
+        from pkg import broken
+    except ValueError as exc:
+        errors.append(str(exc))
+
+@time_trigger("startup")
+def startup():
+    pyscript.done = [pkg.sub.VALUE, errors, hasattr(pkg, "broken")]
+""",
+        }
+    )
+    await pyscript.start()
+    await pyscript.wait_exception(ValueError, match="broken")
+    await pyscript.wait_exception(ValueError, match="broken")
+    await pyscript.wait_done([5, ["broken", "broken"], False])
+
+
+@pytest.mark.asyncio
 async def test_import_in_a_circle(pyscript):
     """Modules that import each other get the module loaded so far, as in Python."""
     pyscript.add_files(
@@ -769,3 +834,67 @@ async def test_unreadable_module(pyscript):
         await ctx.module_import("unreadable", 0)
     assert "modules.unreadable" not in ctx.imports
     assert GlobalContextMgr.get("modules.unreadable") is None
+
+
+@pytest.mark.asyncio
+async def test_relative_import_in_module_imported_by_name(pyscript, caplog):
+    """A module of a package that is imported by its full name can use relative imports."""
+    apps = {"myapp": {}}
+    pyscript.config = {DOMAIN: {"apps": apps}}
+    pyscript.yaml_config = {DOMAIN: {"apps": apps}}
+    pyscript.add_files(
+        {
+            "modules/pkg/__init__.py": "",
+            "modules/pkg/helper.py": "VALUE = 'pkg.helper'",
+            "modules/pkg/sub/__init__.py": "",
+            "modules/pkg/sub/mod.py": """
+from .near import VALUE as near
+from ..helper import VALUE as helper
+""",
+            "modules/pkg/sub/near.py": "VALUE = 'pkg.sub.near'",
+            "modules/plain.py": """
+try:
+    from .pkg import helper
+except ImportError as exc:
+    error = str(exc)
+""",
+            "apps/myapp/__init__.py": """
+from myapp.sub import new, old, above, error
+from pkg.sub.mod import near, helper
+import plain
+
+@time_trigger("startup")
+def startup():
+    pyscript.done = [near, helper, plain.error, new, old, above, error]
+""",
+            "apps/myapp/sub.py": """
+from .helper import VALUE as new
+from .legacy import VALUE as old
+from ..helper import VALUE as above
+try:
+    from ...helper import VALUE
+except ImportError as exc:
+    error = str(exc)
+""",
+            "apps/myapp/helper.py": "VALUE = 'myapp.helper'",
+            "apps/myapp/sub/legacy.py": "VALUE = 'myapp.sub.legacy'",
+        }
+    )
+    await pyscript.start()
+    await pyscript.wait_done(
+        [
+            "pkg.sub.near",
+            "pkg.helper",
+            "attempted relative import with no known parent package",
+            "myapp.helper",
+            "myapp.sub.legacy",
+            "myapp.helper",
+            "attempted relative import above parent package",
+        ]
+    )
+    warnings = [rec.getMessage() for rec in caplog.records if "only with the old rules" in rec.getMessage()]
+    assert len(warnings) == 2
+    assert warnings[0].startswith("apps.myapp.sub: the relative import .legacy was found only")
+    assert warnings[0].endswith("so write it as .sub.legacy")
+    assert warnings[1].startswith("apps.myapp.sub: the relative import ..helper was found only")
+    assert warnings[1].endswith("so write it as .helper")
