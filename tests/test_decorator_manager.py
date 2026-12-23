@@ -648,8 +648,8 @@ class LegacyMQTTTrigger(WaitUntilDecorator):
 
 
 @pytest.mark.asyncio
-async def test_wait_until_accepts_legacy_prefixed_kwargs(hass):
-    """task.wait_until should accept the documented prefixed trigger kwargs."""
+async def test_wait_until_accepts_decorator_kwargs(hass):
+    """task.wait_until accepts the same keyword names as the decorators."""
     DecoratorManager.hass = hass
     set_registry_decorators(
         {
@@ -658,6 +658,7 @@ async def test_wait_until_accepts_legacy_prefixed_kwargs(hass):
         }
     )
     captured = {}
+    original_validate = WaitUntilDecoratorManager.validate
 
     async def record_validate(self):
         await original_validate(self)
@@ -670,7 +671,6 @@ async def test_wait_until_accepts_legacy_prefixed_kwargs(hass):
     async def noop_wait(self):
         return {}
 
-    original_validate = WaitUntilDecoratorManager.validate
     with (
         patch.object(WaitUntilDecoratorManager, "validate", record_validate),
         patch.object(WaitUntilDecoratorManager, "start", noop_start),
@@ -679,10 +679,10 @@ async def test_wait_until_accepts_legacy_prefixed_kwargs(hass):
         await DecoratorRegistry.wait_until(
             DummyAstCtx(),
             webhook_trigger="wu_hook",
-            webhook_local_only=False,
-            webhook_methods=["GET"],
+            local_only=False,
+            methods=["GET"],
             mqtt_trigger="topic",
-            mqtt_trigger_encoding="latin-1",
+            encoding="latin-1",
         )
 
     assert captured["webhook_trigger"] == {"local_only": False, "methods": ["GET"]}
