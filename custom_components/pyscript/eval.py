@@ -1241,6 +1241,10 @@ class AstEval:
         prev_class_name, self.class_name = self.class_name, arg.name
         prev_pending, self.class_pending_annotations = self.class_pending_annotations, []
         try:
+            # as in Python, the docstring is in the namespace before the body runs
+            doc_string = ast.get_docstring(arg)
+            if doc_string is not None:
+                sym_table["__doc__"] = doc_string
             for arg1 in arg.body:
                 val = await self.aeval(arg1)
                 if isinstance(val, EvalReturn):
