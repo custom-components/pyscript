@@ -2742,8 +2742,13 @@ class AstEval:
             elif cls_name in {"FunctionDef", "ClassDef", "AsyncFunctionDef"}:
                 local_names.add(arg.name)
                 names.add(arg.name)
-                for dec in arg.decorator_list:
-                    await self.get_names_set(dec, names, nonlocal_names, global_names, local_names)
+                # a function's defaults and a class's bases and keywords are in this scope, like decorators
+                if cls_name == "ClassDef":
+                    exprs = [*arg.decorator_list, *arg.bases, *arg.keywords]
+                else:
+                    exprs = [*arg.decorator_list, *arg.args.defaults, *filter(None, arg.args.kw_defaults)]
+                for expr in exprs:
+                    await self.get_names_set(expr, names, nonlocal_names, global_names, local_names)
                 #
                 # find unbound names from the body of the function or class; a name a nested
                 # function declares nonlocal comes from outside, even if it assigns it
