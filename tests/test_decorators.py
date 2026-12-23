@@ -261,7 +261,7 @@ except TypeError as exc:
 
 @pytest.mark.asyncio
 async def test_trigger_redefined_or_deleted_before_start(pyscript, hass, caplog):
-    """Unstarted triggers replaced or removed before startup are dropped with a warning."""
+    """Unstarted triggers whose function is gone should be dropped with a warning."""
     with caplog.at_level(logging.WARNING):
         await pyscript.start("""
 @state_trigger("pyscript.flag == '1'")
@@ -301,3 +301,68 @@ reassigned_func = 1
     hass.states.async_set("pyscript.flag", "1")
     await hass.async_block_till_done()
     assert await pyscript.wait_done() == "new"
+
+
+@pytest.mark.asyncio
+async def test_unstarted_trigger_keeps_reference_semantics(pyscript, hass, caplog):
+    """A trigger starts as long as its function is still referenced somewhere."""
+    with caplog.at_level(logging.WARNING):
+        await pyscript.start("""
+@state_trigger("pyscript.flag == '1'")
+def kept_in_list():
+    pyscript.done = "kept"
+
+
+kept_refs = [kept_in_list]
+
+
+@state_trigger("pyscript.flag == '2'")
+def aliased_func():
+    pyscript.done = "aliased"
+
+
+alias = aliased_func
+del aliased_func
+
+
+@state_trigger("pyscript.flag == '3'")
+def self_assigned():
+    pyscript.done = "self"
+
+
+self_assigned = self_assigned
+
+
+@state_trigger("pyscript.flag == '4'")
+def comprehension_func():
+    pyscript.done = "comprehension"
+
+
+[comprehension_func for comprehension_func in range(2)]
+
+
+def identity(func):
+    return func
+
+
+@state_trigger("pyscript.flag == '5'")
+@identity
+def decorated_func():
+    pyscript.done = "decorated"
+""")
+
+    ctx = GlobalContextMgr.get("file.hello")
+    assert len(ctx.dms) == 5
+    assert ctx.dms_delay_start == set()
+    assert "was redefined or deleted before its triggers started" not in caplog.text
+
+    for flag, expected in (
+        ("1", "kept"),
+        ("2", "aliased"),
+        ("3", "self"),
+        ("4", "comprehension"),
+        ("5", "decorated"),
+    ):
+        hass.states.async_set("pyscript.flag", flag)
+        await hass.async_block_till_done()
+        assert await pyscript.wait_done() == expected

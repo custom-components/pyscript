@@ -1302,41 +1302,6 @@ class AstEval:
         finally:
             self.sym_table = self.sym_table_stack.pop()
 
-    def drop_unstarted_triggers(self, value):
-        """Discard an unstarted trigger manager whose function was replaced or deleted."""
-        if isinstance(value, EvalLocalVar):
-            if not value.is_defined():
-                return
-            value = value.get()
-        if not isinstance(value, EvalFuncVar):
-            return
-        from .decorator_abc import (  # pylint: disable=import-outside-toplevel
-            DecoratorManagerStatus,
-            TriggerDecorator,
-        )
-
-        func = value.get_func()
-        seen = set()
-        for decorator in func.dm_decorators:
-            manager = getattr(decorator, "dm", None)
-            if manager is None or manager in seen:
-                continue
-            seen.add(manager)
-            if manager.status is not DecoratorManagerStatus.VALIDATED:
-                continue
-            if not manager.get_decorators(TriggerDecorator):
-                continue
-            owner_ctx = manager.owner_global_ctx
-            owner_ctx.dms.discard(manager)
-            owner_ctx.dms_delay_start.discard(manager)
-            manager.update_status(DecoratorManagerStatus.STOPPED)
-            _LOGGER.warning(
-                "function '%s' (%s line %d) was redefined or deleted before its triggers started",
-                func.get_name(),
-                func.source.location(),
-                func.func_def.lineno,
-            )
-
     async def ast_functiondef(self, arg, async_func=False):
         """Evaluate function definition."""
         other_dec = []
@@ -1451,8 +1416,6 @@ class AstEval:
             sym_table = self.sym_table
         if sym_table is self.class_sym_table:
             func_var = self.class_body_value(name, func_var)
-        if name in sym_table:
-            self.drop_unstarted_triggers(sym_table[name])
         if name in sym_table and isinstance(sym_table[name], EvalLocalVar):
             sym_table[name].set(func_var)
         else:
@@ -1802,22 +1765,15 @@ class AstEval:
     def assign_name(self, var_name, val):
         """Bind a plain variable name to val, updating an existing EvalLocalVar in place."""
         if self.binds_global(var_name):
-            if var_name in self.global_sym_table:
-                self.drop_unstarted_triggers(self.global_sym_table[var_name])
             self.global_sym_table[var_name] = val
             return
         if self.sym_table is self.class_sym_table:
             # a class body binds plainly in the class namespace (see binds_global)
-            if var_name in self.sym_table:
-                self.drop_unstarted_triggers(self.sym_table[var_name])
             self.sym_table[var_name] = self.class_body_value(var_name, val)
             return
         if var_name in self.sym_table and isinstance(self.sym_table[var_name], EvalLocalVar):
-            self.drop_unstarted_triggers(self.sym_table[var_name])
             self.sym_table[var_name].set(val)
         else:
-            if var_name in self.sym_table:
-                self.drop_unstarted_triggers(self.sym_table[var_name])
             self.sym_table[var_name] = val
 
     async def ast_assign(self, arg):
@@ -1885,12 +1841,10 @@ class AstEval:
                 if self.binds_global(arg1.id):
                     if arg1.id not in self.global_sym_table:
                         raise NameError(f"name '{arg1.id}' is not defined")
-                    self.drop_unstarted_triggers(self.global_sym_table[arg1.id])
                     del self.global_sym_table[arg1.id]
                 elif arg1.id in self.sym_table:
                     if isinstance(self.sym_table[arg1.id], EvalLocalVar):
                         if self.sym_table[arg1.id].is_defined():
-                            self.drop_unstarted_triggers(self.sym_table[arg1.id])
                             self.sym_table[arg1.id].set_undefined()
                         elif self.curr_func and arg1.id in self.curr_func.nonlocal_names:
                             raise NameError(unbound_free_msg(arg1.id))
@@ -1899,7 +1853,6 @@ class AstEval:
                         else:
                             raise NameError(f"name '{arg1.id}' is not defined")
                     else:
-                        self.drop_unstarted_triggers(self.sym_table[arg1.id])
                         del self.sym_table[arg1.id]
                 else:
                     raise NameError(f"name '{arg1.id}' is not defined")
