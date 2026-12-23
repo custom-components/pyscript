@@ -176,11 +176,12 @@ class ServiceDecorator(RequestResponseDecorator):
     async def _service_callback(self, call: ServiceCall) -> ServiceResponse:
         _LOGGER.info("Service callback: %s", call.service)
 
+        # the call's own values go last, so the caller can't replace them with service data
         func_args = {
+            **call.data,
             "trigger_type": "service",
             "context": call.context,
         }
-        func_args.update(call.data)
 
         result = await self.handle_request(func_args)
         if call.return_response and result is None:
