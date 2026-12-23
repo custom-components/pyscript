@@ -2841,6 +2841,8 @@ class AstEval:
     def warn_duplicate_functions(self) -> None:
         """Warn when a top-level function definition is repeated."""
         seen: dict[str, int] = {}
+        if not isinstance(self.ast, ast.Module):
+            return
         for node in self.ast.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if node.name in seen:
