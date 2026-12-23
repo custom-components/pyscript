@@ -769,3 +769,58 @@ async def test_unreadable_module(pyscript):
         await ctx.module_import("unreadable", 0)
     assert "modules.unreadable" not in ctx.imports
     assert GlobalContextMgr.get("modules.unreadable") is None
+
+
+@pytest.mark.asyncio
+async def test_relative_import_in_module_imported_by_name(pyscript, caplog):
+    """A module of a package that is imported by its full name can use relative imports."""
+    apps = {"myapp": {}}
+    pyscript.config = {DOMAIN: {"apps": apps}}
+    pyscript.yaml_config = {DOMAIN: {"apps": apps}}
+    pyscript.add_files(
+        {
+            "modules/pkg/__init__.py": "",
+            "modules/pkg/helper.py": "VALUE = 'pkg.helper'",
+            "modules/pkg/sub/__init__.py": "",
+            "modules/pkg/sub/mod.py": """
+from .near import VALUE as near
+from ..helper import VALUE as helper
+""",
+            "modules/pkg/sub/near.py": "VALUE = 'pkg.sub.near'",
+            "modules/plain.py": """
+try:
+    from .pkg import helper
+except ImportError as exc:
+    error = str(exc)
+""",
+            "apps/myapp/__init__.py": """
+from myapp.sub import new, old
+from pkg.sub.mod import near, helper
+import plain
+
+@time_trigger("startup")
+def startup():
+    pyscript.done = [near, helper, plain.error, new, old]
+""",
+            "apps/myapp/sub.py": """
+from .helper import VALUE as new
+from .legacy import VALUE as old
+""",
+            "apps/myapp/helper.py": "VALUE = 'myapp.helper'",
+            "apps/myapp/sub/legacy.py": "VALUE = 'myapp.sub.legacy'",
+        }
+    )
+    await pyscript.start()
+    await pyscript.wait_done(
+        [
+            "pkg.sub.near",
+            "pkg.helper",
+            "attempted relative import with no known parent package",
+            "myapp.helper",
+            "myapp.sub.legacy",
+        ]
+    )
+    warnings = [rec.getMessage() for rec in caplog.records if "only with the old rules" in rec.getMessage()]
+    assert len(warnings) == 1
+    assert warnings[0].startswith("apps.myapp.sub: the relative import .legacy was found only")
+    assert warnings[0].endswith("so write it as .sub.legacy")
