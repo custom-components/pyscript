@@ -10,6 +10,7 @@ import logging
 from types import SimpleNamespace
 from typing import Any, ClassVar
 from unittest.mock import Mock, patch
+import weakref
 
 import pytest
 import voluptuous as vol
@@ -952,6 +953,18 @@ def test_function_decorator_manager_finalizer_skips_closed_loop():
 
     create_task.assert_not_called()
     assert manager.status is DecoratorManagerStatus.RUNNING
+
+
+def test_function_decorator_manager_finalizer_does_not_keep_manager_alive():
+    """The finalizer callback must not keep a manager (and its GlobalContext) alive."""
+    func_var = DummyEvalFuncVar()
+    manager = FunctionDecoratorManager(DummyAstCtx(), func_var)
+    manager_ref = weakref.ref(manager)
+
+    del manager
+    gc.collect()
+
+    assert manager_ref() is None
 
 
 @pytest.mark.asyncio

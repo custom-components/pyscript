@@ -252,14 +252,23 @@ class FunctionDecoratorManager(DecoratorManager):
 
         self.logger = self.eval_func.logger
 
+        # The weakref.finalize registry keeps callbacks alive until eval_func_var dies, so
+        # the callbacks must not strongly reference this manager. Otherwise the finalizer
+        # keeps the old GlobalContext alive forever on every script reload.
+        wself = weakref.ref(self)
+
         def stop_deleted_func():
-            if self.status is DecoratorManagerStatus.RUNNING:
-                self.hass.async_create_task(self.safe_await(self.stop()))
+            manager = wself()
+            if manager is not None and manager.status is DecoratorManagerStatus.RUNNING:
+                manager.hass.async_create_task(manager.safe_await(manager.stop()))
 
         def on_func_var_deleted():
             # garbage collection can run this in any thread, so hand off to the loop
+            manager = wself()
+            if manager is None:
+                return
             try:
-                self.hass.loop.call_soon_threadsafe(stop_deleted_func)
+                manager.hass.loop.call_soon_threadsafe(stop_deleted_func)
             except RuntimeError:
                 # once HA has closed the loop at shutdown there is nothing left to stop
                 pass
