@@ -2191,11 +2191,11 @@ class AstEval:
         """Evaluate dict."""
         val = {}
         for key_ast, val_ast in zip(arg.keys, arg.values):
-            this_val = await self.aeval(val_ast)
             if key_ast is None:
-                val.update(this_val)
+                val.update(await self.aeval(val_ast))
             else:
-                val[await self.aeval(key_ast)] = this_val
+                key = await self.aeval(key_ast)
+                val[key] = await self.aeval(val_ast)
         return val
 
     async def dictcomp_loop(self, generators, key, value, loop_iter):
@@ -2403,13 +2403,30 @@ class AstEval:
     async def ast_call(self, arg):
         """Evaluate function call."""
         func = await self.aeval(arg.func)
+        #
+        # as in Python, the positional arguments are evaluated first, even a *args after a keyword;
+        # a *args which is the only positional argument is unpacked after the keywords
+        #
+        only_star = len(arg.args) == 1 and isinstance(arg.args[0], ast.Starred)
+        if only_star:
+            args = await self.aeval(arg.args[0].value)
+        else:
+            args = await self.eval_elt_list(arg.args)
         kwargs = {}
         for kw_arg in arg.keywords:
-            if kw_arg.arg is None:
-                kwargs.update(await self.aeval(kw_arg.value))
-            else:
-                kwargs[kw_arg.arg] = await self.aeval(kw_arg.value)
-        args = await self.eval_elt_list(arg.args)
+            val = await self.aeval(kw_arg.value)
+            if kw_arg.arg is None and not hasattr(val, "keys"):
+                raise TypeError(
+                    f"{ast.unparse(arg.func)}() argument after ** must be a mapping, not {type(val).__name__}"
+                )
+            for name, value in dict(val).items() if kw_arg.arg is None else [(kw_arg.arg, val)]:
+                if name in kwargs:
+                    raise TypeError(
+                        f"{ast.unparse(arg.func)}() got multiple values for keyword argument '{name}'"
+                    )
+                kwargs[name] = value
+        if only_star:
+            args = tuple(args)
         #
         # try to deduce function name, although this only works in simple cases
         #
