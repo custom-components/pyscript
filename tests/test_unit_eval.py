@@ -8419,6 +8419,66 @@ def f():
     return mid()
 result = f()
 """,
+    # a variable read only by the defaults of a function in the middle function
+    """
+def f():
+    x = "f"
+    y = 1
+    def mid():
+        def read(a=x, /, *, b=[i + y for i in range(2)], c):
+            return a, b, c
+        return read(c=3)
+    return mid()
+result = f()
+""",
+    # ... by the bases and keywords of a class
+    """
+def f(base, tag):
+    class Tagged:
+        def __init_subclass__(cls, tag=None):
+            cls.tag = tag
+    class Meta(type):
+        pass
+    def mid():
+        class C(Tagged, base, tag=tag.upper(), metaclass=Meta):
+            pass
+        return C
+    return mid().tag, issubclass(mid(), dict), type(mid()).__name__
+result = f(dict, "f")
+""",
+    # ... in a function two levels down, which the function in between has to share
+    """
+x = "global"
+def f(x):
+    def mid():
+        def inner():
+            def read(a=x):
+                return a
+            class C(x):
+                pass
+            return read(), C.__mro__[1]
+        return inner()
+    return mid()
+result = f(dict)
+""",
+    # controls: the defaults and bases use the middle function's own variables, and a name the class
+    # body assigns
+    """
+x = "global"
+def f():
+    x = "f"
+    def mid():
+        x = int
+        def read(a=x):
+            return a
+        class C(x):
+            x = "class"
+            def m(self, a=x):
+                return a
+        return read(), C.__mro__[1], C().m()
+    return mid()
+result = f()
+""",
     # controls: eval() and exec()
     """
 def f():
