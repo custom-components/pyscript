@@ -2820,7 +2820,9 @@ class AstEval:
         source = self.source
         self.ast = ast.parse(source.text, filename=source.name, mode=mode)
 
-    def raise_at(self, node: ast.AST | None, exc: BaseException, source: Source, func_name: str) -> NoReturn:
+    def raise_at(
+        self, node: ast.AST | None, exc: BaseException, source: Source | None, func_name: str
+    ) -> NoReturn:
         """Point the traceback at the node in its source, in a frame named after func_name."""
         raise exc
 
@@ -3059,7 +3061,8 @@ class EvalExceptionFormatter:
                         current_ctx = ctx
                         source = ctx.current_source
 
-                    for val in frame.f_locals.values():
+                    # where a decorator not created from source is written isn't known: no frame for it
+                    for val in frame.f_locals.values() if source is not None else ():
                         if isinstance(val, (ast.expr, ast.stmt, ast.keyword)) and hasattr(val, "lineno"):
                             self.lineno = val.lineno
                             self.col_offset = val.col_offset

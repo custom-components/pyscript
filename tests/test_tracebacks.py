@@ -1,7 +1,13 @@
 """Test the locations and names of pyscript traceback frames."""
 
+import ast
+
+import pytest
+
 from custom_components.pyscript.const import FOLDER
-from custom_components.pyscript.eval import EvalExceptionFormatter
+from custom_components.pyscript.eval import AstEval, EvalExceptionFormatter
+from custom_components.pyscript.global_ctx import GlobalContextMgr
+from custom_components.pyscript.source import Source
 
 
 async def test_generator_traceback_in_function(pyscript):
@@ -230,3 +236,14 @@ async def test_eval_bad_list_traceback(pyscript):
     await pyscript.start("eval([1])")
     exc = await pyscript.wait_exception(TypeError)
     assert [frame.line for frame in EvalExceptionFormatter(exc).stack] == ["eval([1])"]
+
+
+async def test_decorator_without_origin_traceback(pyscript):
+    """A decorator not created from source gets no frame, and its error is shown as it is."""
+    await pyscript.start("pass")
+    ast_ctx = AstEval(GlobalContextMgr.get("file.hello"), Source("hello.py", "@time_trigger('startup')\n"))
+    node = ast.parse("time_trigger('startup')").body[0]
+    with pytest.raises(RuntimeError) as exc_info:
+        ast_ctx.raise_at(node, RuntimeError("start failed"), None, "func1")
+
+    assert "".join(EvalExceptionFormatter(exc_info.value).format()) == "RuntimeError: start failed\n"

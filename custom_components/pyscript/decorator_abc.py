@@ -74,8 +74,9 @@ class Decorator(ABC):
     kwargs: dict[str, Any]
     # the decorator in the script, for error locations; None if not created from source (eg: task.wait_until)
     ast_node: ast.AST | None = None
-    # the code that has ast_node, which can be a module's: modules decorate functions for scripts too
-    ast_source: Source
+    # the code that has ast_node, which can be a module's: modules decorate functions for scripts too;
+    # None, like ast_node, if the decorator isn't created from source
+    ast_source: Source | None = None
 
     @final
     def __init__(self, raw_args: list[Any], raw_kwargs: dict[str, Any]) -> None:

@@ -219,7 +219,6 @@ class ExpressionTestDecorator(ExpressionDecorator):
     """Decorator used to test ExpressionDecorator behavior."""
 
     name = "expression_test"
-    ast_source = _SOURCE
 
 
 class FailingExpression:
@@ -240,7 +239,6 @@ def make_recording_decorator(
 ) -> RecordingDecorator:
     """Create a RecordingDecorator without overriding Decorator.__init__."""
     decorator = RecordingDecorator([], {})
-    decorator.ast_source = _SOURCE
     decorator.label = label
     decorator.events = events
     decorator.validate_exc = validate_exc
