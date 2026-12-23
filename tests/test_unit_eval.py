@@ -10421,9 +10421,7 @@ def test_warn_duplicate_functions(caplog):
         "Ctx",
         (),
         {
-            "ast": ast_module.parse(
-                "def f():\n    pass\n\ndef f():\n    pass\n"
-            ),
+            "ast": ast_module.parse("def f():\n    pass\n\ndef f():\n    pass\n"),
             "get_logger": lambda self: logging.getLogger("test.duplicate_functions"),
         },
     )()
