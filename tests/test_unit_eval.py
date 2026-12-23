@@ -4678,7 +4678,10 @@ class Outer(metaclass=NoKeysMeta):
         pass
     v = 3
 
-res = [Outer.v, Outer.Inner is not None]
+class Numbers(list[int], metaclass=NoKeysMeta):
+    pass
+
+res = [Outer.v, Outer.Inner is not None, Numbers([1, 2]), Numbers.__orig_bases__ == (list[int],)]
 """
 
 
@@ -4697,7 +4700,7 @@ async def test_nested_class_prepare_without_keys(hass):
     Function.install_ast_funcs(ast)
     ast.parse(NESTED_PREPARE_SOURCE)
     await ast.eval()
-    assert global_ctx.global_sym_table["res"] == expected_ns["res"] == [3, True]
+    assert global_ctx.global_sym_table["res"] == expected_ns["res"] == [3, True, [1, 2], True]
 
     await Function.waiter_sync()
     await Function.waiter_stop()

@@ -1267,7 +1267,8 @@ class AstEval:
         if bases is not orig_bases:
             sym_table["__orig_bases__"] = orig_bases
             # NamedTuple reads it from here; this is what type() sets for the other classes
-            sym_table.setdefault("__module__", __name__)
+            if "__module__" not in sym_table:
+                sym_table["__module__"] = __name__
         # create the class like any other instance, so a pyscript metaclass __new__ or __init__ is called
         cls = await self.call_func(metaclass, None, arg.name, bases, sym_table, **keywords)
         if inspect.iscoroutine(cls):
@@ -2536,13 +2537,13 @@ class AstEval:
                     inst = func()
                     await self.bind_init(init_func, inst, type(inst)).call(self, *args, **kwargs)
                     return inst
-            elif init_func is not None or isinstance(new_func, (EvalFunc, EvalFuncVar)):
+            elif init_func is not None or is_pyscript_func(new_func):
                 #
                 # Python can't call our async __init__ or __new__, so create the instance
                 # like type.__call__ does: call __new__, and then __init__ if __new__
                 # returned an instance of the class
                 #
-                if isinstance(new_func, (EvalFunc, EvalFuncVar)):
+                if is_pyscript_func(new_func):
                     inst = await new_func.call(self, func, *args, **kwargs)
                 elif new_func is object.__new__:
                     # object.__new__ rejects extra arguments, since our __init__ is renamed
