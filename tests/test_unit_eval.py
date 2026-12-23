@@ -504,6 +504,42 @@ class HState(Enum):
     ],
     [
         """
+from dataclasses import dataclass
+from enum import Enum
+
+class Valve:
+    '''A valve.
+
+    It opens and closes.
+    '''
+    short = __doc__.split(".")[0]
+
+class SubValve(Valve):
+    'not a docstring' and None
+
+class State(Enum):
+    '''The state of a valve.'''
+    OPEN = 1
+
+@dataclass
+class Setting:
+    '''One setting.'''
+    level: int
+
+[Valve.__doc__, Valve.short, SubValve.__doc__, State.__doc__, State.OPEN.value, Setting.__doc__, Setting(5).level]
+""",
+        [
+            "A valve.\n\nIt opens and closes.",
+            "A valve",
+            None,
+            "The state of a valve.",
+            1,
+            "One setting.",
+            5,
+        ],
+    ],
+    [
+        """
 from enum import Enum
 
 class Mode(str, Enum):
