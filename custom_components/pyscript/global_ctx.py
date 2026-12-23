@@ -146,7 +146,11 @@ class GlobalContext:
         for folder in ("apps", "modules"):
             ctx = self.find_module_ctx(f"{folder}.{package.__name__}")
             if ctx and ctx.module is package and ctx.file and ctx.file.name.endswith("/__init__.py"):
-                return await self.module_import(name, 0, package_path=ctx.rel_import_path)
+                mod = await self.module_import(name, 0, package_path=ctx.rel_import_path)
+                if mod and self.manager.get(f"{ctx.name}.{name}"):
+                    # as in Python, the package has the submodule as an attribute once it is loaded
+                    setattr(package, name, mod)
+                return mod
         return None
 
     async def module_import(
@@ -268,10 +272,10 @@ class GlobalContext:
         )
         if not file_path.endswith("/__init__.py"):
             # with the old rules, a plain module's relative imports started where this one did,
-            # or from a folder with the module's name if an app imported it by name
+            # or from a folder with the module's name if an app imported it by its full name
             if import_level > 0:
                 global_ctx.legacy_rel_import_path = path
-            elif ctx_name.startswith("apps."):
+            elif ctx_name.startswith("apps.") and package_path is None:
                 global_ctx.legacy_rel_import_path = f"apps/{module_path}"
         global_ctx.set_auto_start(self.auto_start)
         global_ctx.module = mod

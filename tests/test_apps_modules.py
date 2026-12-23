@@ -680,6 +680,71 @@ def startup():
 
 
 @pytest.mark.asyncio
+async def test_from_package_import_does_not_use_old_rules(pyscript, caplog):
+    """The old rules for relative imports don't apply to a submodule imported from its package."""
+    apps = {"myapp": {}}
+    pyscript.config = {DOMAIN: {"apps": apps}}
+    pyscript.yaml_config = {DOMAIN: {"apps": apps}}
+    pyscript.add_files(
+        {
+            "apps/myapp/__init__.py": """
+from myapp import sub
+
+@time_trigger("startup")
+def startup():
+    pyscript.done = sub.error
+""",
+            "apps/myapp/sub.py": """
+try:
+    from .helper import VALUE
+except ImportError as exc:
+    error = str(exc)
+""",
+            "apps/sub/helper.py": "VALUE = 'unrelated'",
+        }
+    )
+    await pyscript.start()
+    await pyscript.wait_done("import from helper not allowed")
+    assert "only with the old rules" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_submodule_is_attribute_of_its_package(pyscript):
+    """A package has a submodule imported from it as an attribute, but only once it is loaded."""
+    pyscript.add_files(
+        {
+            "modules/pkg/__init__.py": "",
+            "modules/pkg/sub.py": "VALUE = 5",
+            "modules/pkg/broken.py": """
+from pkg import circle
+
+raise ValueError("broken")
+""",
+            "modules/pkg/circle.py": "from pkg import broken",
+            "hello.py": """
+import pkg
+from pkg import sub
+
+errors = []
+for _ in range(2):
+    try:
+        from pkg import broken
+    except ValueError as exc:
+        errors.append(str(exc))
+
+@time_trigger("startup")
+def startup():
+    pyscript.done = [pkg.sub.VALUE, errors, hasattr(pkg, "broken")]
+""",
+        }
+    )
+    await pyscript.start()
+    await pyscript.wait_exception(ValueError, match="broken")
+    await pyscript.wait_exception(ValueError, match="broken")
+    await pyscript.wait_done([5, ["broken", "broken"], False])
+
+
+@pytest.mark.asyncio
 async def test_import_in_a_circle(pyscript):
     """Modules that import each other get the module loaded so far, as in Python."""
     pyscript.add_files(
