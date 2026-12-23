@@ -8,6 +8,7 @@ import copy
 import functools
 import importlib
 import inspect
+import itertools
 import keyword
 import logging
 import operator
@@ -1651,12 +1652,13 @@ class AstEval:
                 vals_iter = iter(val)
             except TypeError:
                 raise TypeError(f"cannot unpack non-iterable {type(val).__name__} object") from None
-            vals = [*vals_iter]
             got_star = 0
             for lhs_elt in lhs.elts:
                 if isinstance(lhs_elt, ast.Starred):
                     got_star = 1
                     break
+            # as in Python, without a starred target only one extra value is taken, to know there are too many
+            vals = [*(vals_iter if got_star else itertools.islice(vals_iter, len(lhs.elts) + 1))]
             if len(lhs.elts) > len(vals) + got_star:
                 if got_star:
                     err_msg = f"at least {len(lhs.elts) - got_star}"
@@ -1665,7 +1667,7 @@ class AstEval:
                 raise ValueError(f"not enough values to unpack (expected {err_msg}, got {len(vals)})")
             if len(lhs.elts) < len(vals) and got_star == 0:
                 # as in Python, the count is given only for a list, tuple or dict
-                got = f", got {len(vals)}" if type(val) in (list, tuple, dict) else ""
+                got = f", got {len(val)}" if type(val) in (list, tuple, dict) else ""
                 raise ValueError(f"too many values to unpack (expected {len(lhs.elts)}{got})")
             val_idx = 0
             for lhs_elt in lhs.elts:

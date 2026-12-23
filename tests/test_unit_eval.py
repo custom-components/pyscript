@@ -268,6 +268,22 @@ def f(x):
     ["[x, [y, *z]] = (1, (2, 3, 4)); [x, y, z]", [1, 2, [3, 4]]],
     ["z = {}; x, *z['rest'] = (1, 2, 3); [x, z]", [1, {"rest": [2, 3]}]],
     ["s = 0\nfor [x, y] in [(1, 2), (3, 4)]:\n    s += x * y\ns", 14],
+    [
+        """
+res = []
+vals = iter(range(8))
+try:
+    [x, y] = vals
+except ValueError as err:
+    res.append(str(err))
+try:
+    x, y = vals
+except ValueError as err:
+    res.append(str(err))
+res + list(vals)
+""",
+        ["too many values to unpack (expected 2)", "too many values to unpack (expected 2)", 6, 7],
+    ],
     ["x = 5; [[x + y for [x, y] in [(1, 2), (3, 4)]], x]", [[3, 7], 5]],
     ["x = y = z = 1; del (x, [y]), z; [n in globals() for n in ['x', 'y', 'z']]", [False, False, False]],
     [
@@ -2561,6 +2577,10 @@ evalTestsExceptions = [
         ED(ValueError, "too many values to unpack (expected 2, got 3)", end_col_offset=6),
     ],
     ["(x, y) = iter([1, 2, 4])", ED(ValueError, "too many values to unpack (expected 2)", end_col_offset=6)],
+    [
+        "[x, y] = [1, 2, 3, 4]",
+        ED(ValueError, "too many values to unpack (expected 2, got 4)", end_col_offset=6),
+    ],
     [
         "(x, y, z) = (1, 2)",
         ED(ValueError, "not enough values to unpack (expected 3, got 2)", end_col_offset=9),
