@@ -387,6 +387,23 @@ def needs_level(level, *, unit, trigger_type, context, **kwargs):
 
 
 @pytest.mark.asyncio
+async def test_service_call_cannot_override_trigger_type_or_context(pyscript, hass):
+    """Service data cannot replace the trigger_type and context added by the service call."""
+    await pyscript.start("""
+@service
+def svc(trigger_type=None, context=None, **kwargs):
+    pyscript.done = [trigger_type, type(context).__name__, kwargs.get("extra")]
+""")
+    await hass.services.async_call(
+        "pyscript",
+        "svc",
+        {"trigger_type": "state", "context": "fake", "extra": "ok"},
+        blocking=True,
+    )
+    await pyscript.wait_done(["service", "Context", "ok"])
+
+
+@pytest.mark.asyncio
 async def test_service_ignores_active_decorators(pyscript, hass):
     """@state_active and @time_active skip the function's triggers, but not its service calls."""
     hass.states.async_set("pyscript.enabled", "off")

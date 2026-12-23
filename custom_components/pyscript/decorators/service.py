@@ -177,10 +177,10 @@ class ServiceDecorator(RequestResponseDecorator):
         _LOGGER.info("Service callback: %s", call.service)
 
         func_args = {
+            **call.data,
             "trigger_type": "service",
             "context": call.context,
         }
-        func_args.update(call.data)
 
         result = await self.handle_request(func_args)
         if call.return_response and result is None:
