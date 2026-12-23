@@ -6,7 +6,9 @@ import contextlib
 from dataclasses import dataclass
 import gc
 import inspect
+import json
 import logging
+import math
 import sys
 from types import FunctionType, ModuleType
 import warnings
@@ -1230,6 +1232,11 @@ make_func(10)()
     ["from math import sqrt as sqroot\nsqroot(1024)", 32],
     ["from math import sin, cos, sqrt\nsqrt(1024)", 32],
     ["from math import *\nsqrt(1024)", 32],
+    ["from json import tool\ntool.__name__", "json.tool"],
+    [
+        "from xml.dom import pulldom as pd, minidom\n[pd.__name__, minidom.__name__]",
+        ["xml.dom.pulldom", "xml.dom.minidom"],
+    ],
     ["from math import sin, floor, sqrt; [sqrt(9), floor(10.5)]", [3, 10]],
     ["from math import *; [sqrt(9), floor(10.5)]", [3, 10]],
     ["from math import floor as floor_alt, sqrt as sqrt_alt; [sqrt_alt(9), floor_alt(10.5)]", [3, 10]],
@@ -2984,6 +2991,18 @@ f(x=4)
     [
         "from asyncio import xyz",
         ED(ModuleNotFoundError, "import from asyncio not allowed", end_col_offset=23),
+    ],
+    [
+        "from json import xyz",
+        ED(ImportError, f"cannot import name 'xyz' from 'json' ({json.__file__})", end_col_offset=20),
+    ],
+    [
+        "from math import xyz",
+        ED(
+            ImportError,
+            f"cannot import name 'xyz' from 'math' ({getattr(math, '__file__', None) or 'unknown location'})",
+            end_col_offset=20,
+        ),
     ],
     [
         """

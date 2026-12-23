@@ -1144,6 +1144,7 @@ class AstEval:
             _LOGGER.debug("Skipping stubs import %s", arg.module)
             return
         mod = await self.global_ctx.module_import(arg.module, arg.level)
+        is_pyscript_mod = mod is not None
         if not mod:
             if (
                 not self.config_entry.data.get(CONF_ALLOW_ALL_IMPORTS, False)
@@ -1160,13 +1161,32 @@ class AstEval:
                     if name[0] != "_":
                         self.assign_name(name, value)
             else:
-                if not hasattr(mod, imp.name):
-                    raise ImportError(
-                        f"cannot import name '{imp.name}' from '{mod.__name__}' "
-                        f"({getattr(mod, '__file__', None) or 'unknown location'})"
-                    )
-                value = getattr(mod, imp.name)
+                if hasattr(mod, imp.name):
+                    value = getattr(mod, imp.name)
+                else:
+                    # as in Python, the name can be a submodule that isn't loaded yet
+                    if is_pyscript_mod:
+                        value = await self.global_ctx.submodule_import(mod, imp.name)
+                    else:
+                        value = await self.import_submodule(mod, imp.name)
+                    if value is None:
+                        raise ImportError(
+                            f"cannot import name '{imp.name}' from '{mod.__name__}' "
+                            f"({getattr(mod, '__file__', None) or 'unknown location'})"
+                        )
                 self.assign_name(imp.name if imp.asname is None else imp.asname, value)
+
+    async def import_submodule(self, mod, name):
+        """Import a submodule of an installed package; return None if there is no such submodule."""
+        if not hasattr(mod, "__path__"):
+            return None
+        full_name = f"{mod.__name__}.{name}"
+        try:
+            return await Function.hass.async_add_executor_job(importlib.import_module, full_name)
+        except ModuleNotFoundError as err:
+            if err.name != full_name:
+                raise
+            return None
 
     async def ast_if(self, arg):
         """Execute if statement."""
