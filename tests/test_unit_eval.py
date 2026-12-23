@@ -10413,3 +10413,20 @@ task.executor(sorted, [Money(2), Money(1)])
     await Function.waiter_sync()
     await Function.waiter_stop()
     await Function.reaper_stop()
+
+
+def test_warn_duplicate_functions(caplog):
+    """Top-level duplicate function definitions log a warning."""
+    ctx = type(
+        "Ctx",
+        (),
+        {
+            "ast": ast_module.parse(
+                "def f():\n    pass\n\ndef f():\n    pass\n"
+            ),
+            "get_logger": lambda self: logging.getLogger("test.duplicate_functions"),
+        },
+    )()
+    with caplog.at_level(logging.WARNING, logger="test.duplicate_functions"):
+        AstEval.warn_duplicate_functions(ctx)
+    assert "Function f at line 4 overrides definition at line 1" in caplog.text
