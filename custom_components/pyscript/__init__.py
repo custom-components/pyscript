@@ -701,25 +701,19 @@ async def load_scripts(
 
     if len(will_reload) > 0:
 
-        def import_recurse(ctx_name, visited, ctx2imports):
-            if ctx_name in visited or ctx_name in ctx2imports:
-                return ctx2imports.get(ctx_name, set())
-            visited.add(ctx_name)
-            ctx = GlobalContextMgr.get(ctx_name)
-            if not ctx:
-                return set()
-            ctx2imports[ctx_name] = set()
-            for imp_name in ctx.get_imports():
-                ctx2imports[ctx_name].add(imp_name)
-                ctx2imports[ctx_name].update(import_recurse(imp_name, visited, ctx2imports))
-            return ctx2imports[ctx_name]
+        def all_imports(ctx_name: str) -> set[str]:
+            """Return the modules a context imports, directly or through other modules."""
+            found: set[str] = set()
+            todo = [ctx_name]
+            while todo:
+                if ctx := GlobalContextMgr.get(todo.pop()):
+                    new = ctx.get_imports() - found
+                    found |= new
+                    todo.extend(new)
+            return found
 
-        ctx2imports: dict[str, set[str]] = {}
-        for global_ctx_name, global_ctx in ctx_all.items():
-            if global_ctx_name not in ctx2imports:
-                visited: set[str] = set()
-                import_recurse(global_ctx_name, visited, ctx2imports)
-            for mod_name in ctx2imports.get(global_ctx_name, set()):
+        for global_ctx_name in ctx_all:
+            for mod_name in all_imports(global_ctx_name):
                 parts = mod_name.split(".")
                 root = f"{parts[0]}.{parts[1]}"
                 if root in will_reload:

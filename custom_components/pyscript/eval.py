@@ -1163,7 +1163,7 @@ class AstEval:
                 else:
                     # as in Python, the name can be a submodule that isn't loaded yet
                     if is_pyscript_mod:
-                        value = await self.global_ctx.module_import(f"{arg.module}.{imp.name}", arg.level)
+                        value = await self.global_ctx.submodule_import(mod, imp.name)
                     else:
                         value = await self.import_submodule(mod, imp.name)
                     if value is None:

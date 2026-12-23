@@ -606,8 +606,10 @@ async def test_from_package_import_submodule(pyscript):
         {
             "modules/pkg/__init__.py": "VALUE = 1",
             "modules/pkg/sub.py": """
+from .inner import leaf
+
 def name():
-    return __name__
+    return f"{__name__} {leaf.name()}"
 """,
             "modules/pkg/inner/__init__.py": "",
             "modules/pkg/inner/leaf.py": """
@@ -631,7 +633,95 @@ def startup():
     )
     await pyscript.start()
     await pyscript.wait_done(
-        [1, "pkg.sub", "pkg.inner", "pkg.inner.leaf", "cannot import name 'missing' from 'pkg'"]
+        [
+            1,
+            "pkg.sub pkg.inner.leaf",
+            "pkg.inner",
+            "pkg.inner.leaf",
+            "cannot import name 'missing' from 'pkg'",
+        ]
+    )
+
+
+@pytest.mark.asyncio
+async def test_from_package_import_uses_the_same_package(pyscript):
+    """A submodule is looked up only in the package that was found first."""
+    apps = {"main": {}}
+    pyscript.config = {DOMAIN: {"apps": apps}}
+    pyscript.yaml_config = {DOMAIN: {"apps": apps}}
+    pyscript.add_files(
+        {
+            "apps/pkg/__init__.py": "",
+            "modules/pkg/__init__.py": "",
+            "modules/pkg/sub.py": "",
+            "modules/plain.py": "",
+            "modules/plain/sub.py": "",
+            "apps/main/__init__.py": """
+errors = []
+try:
+    from pkg import sub
+except ImportError as exc:
+    errors.append(str(exc).split(" (")[0])
+try:
+    from plain import sub
+except ImportError as exc:
+    errors.append(str(exc).split(" (")[0])
+
+@time_trigger("startup")
+def startup():
+    pyscript.done = errors
+""",
+        }
+    )
+    await pyscript.start()
+    await pyscript.wait_done(
+        ["cannot import name 'sub' from 'pkg'", "cannot import name 'sub' from 'plain'"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_import_in_a_circle(pyscript):
+    """Modules that import each other get the module loaded so far, as in Python."""
+    pyscript.add_files(
+        {
+            "modules/pkg/__init__.py": "",
+            "modules/pkg/a.py": """
+from pkg import b
+
+def name():
+    return f"{__name__} {b.__name__}"
+""",
+            "modules/pkg/b.py": """
+from pkg import a
+import plain
+
+try:
+    from pkg.a import name as a_name
+except ImportError as exc:
+    error = str(exc).split(" (")[0]
+
+def name():
+    return f"{__name__} {a.name()} {plain.name()}"
+""",
+            "modules/plain.py": """
+import pkg.b as b
+import plain
+
+def name():
+    return f"{plain.__name__} {b.__name__}"
+""",
+            "hello.py": """
+from pkg import a, b
+
+@time_trigger("startup")
+def startup():
+    pyscript.done = [a.name(), b.name(), b.error]
+""",
+        }
+    )
+    await pyscript.start()
+    await pyscript.wait_done(
+        ["pkg.a pkg.b", "pkg.b pkg.a pkg.b plain pkg.b", "cannot import name 'name' from 'pkg.a'"]
     )
 
 

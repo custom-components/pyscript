@@ -40,6 +40,8 @@ class GlobalContext:
         self.manager: type[GlobalContextMgr] = manager if manager is not None else GlobalContextMgr
         self.auto_start: bool = False
         self.module: ModuleType | None = None
+        # the context whose import is loading this module; None once it is loaded
+        self.importer: GlobalContext | None = None
         self.rel_import_path: str | None = rel_import_path
         # the base the old rules used for relative imports, kept as a fallback for now
         self.legacy_rel_import_path: str | None = rel_import_path
@@ -129,8 +131,28 @@ class GlobalContext:
             common -= 1
         return "." * (len(base) - common + 1) + ".".join(parts[common:])
 
-    async def module_import(self, module_name: str, import_level: int) -> ModuleType | None:
-        """Import a pyscript module from the pyscript/modules or apps folder."""
+    def find_module_ctx(self, ctx_name: str) -> "GlobalContext | None":
+        """Return the context of a module that is loaded, or is loading and led to this import."""
+        ctx = self.manager.get(ctx_name)
+        if ctx and ctx.module:
+            return ctx
+        ctx = self
+        while ctx and not (ctx.module and ctx.name == ctx_name):
+            ctx = ctx.importer
+        return ctx
+
+    async def submodule_import(self, package: ModuleType, name: str) -> ModuleType | None:
+        """Import a submodule of a pyscript package; return None if there is no such submodule."""
+        for folder in ("apps", "modules"):
+            ctx = self.find_module_ctx(f"{folder}.{package.__name__}")
+            if ctx and ctx.module is package and ctx.file and ctx.file.name.endswith("/__init__.py"):
+                return await self.module_import(name, 0, package_path=ctx.rel_import_path)
+        return None
+
+    async def module_import(
+        self, module_name: str, import_level: int, package_path: str | None = None
+    ) -> ModuleType | None:
+        """Import a pyscript module from the package_path, pyscript/modules or apps folder."""
 
         pyscript_dir = Function.hass.config.path(FOLDER)
         module_path = module_name.replace(".", "/")
@@ -148,10 +170,21 @@ class GlobalContext:
                     return ctx_name, abs_path, rel_path
             return None
 
+        def candidates(path: str) -> list[tuple[str, str, str | None]]:
+            # the context name follows the file's location, so each file has one context,
+            # and a module's relative imports start from its own folder
+            ctx_name = f"{path}/{module_path}".replace("/", ".")
+            return [
+                (ctx_name, f"{path}/{module_path}/__init__.py", f"{path}/{module_path}"),
+                (ctx_name, f"{path}/{module_path}.py", os.path.dirname(f"{path}/{module_path}.py")),
+            ]
+
         #
         # first build a list of potential import files
         #
-        if import_level > 0:
+        if package_path is not None:
+            file_paths = candidates(package_path)
+        elif import_level > 0:
             if self.rel_import_path is None:
                 raise ImportError("attempted relative import with no known parent package")
 
@@ -162,15 +195,6 @@ class GlobalContext:
                     if path.find("/") < 0:
                         raise ImportError("attempted relative import above parent package")
                 return path
-
-            def candidates(path: str) -> list[tuple[str, str, str | None]]:
-                # the context name follows the file's location, so each file has one context,
-                # and a module's relative imports start from its own folder
-                ctx_name = f"{path}/{module_path}".replace("/", ".")
-                return [
-                    (ctx_name, f"{path}/{module_path}/__init__.py", f"{path}/{module_path}"),
-                    (ctx_name, f"{path}/{module_path}.py", os.path.dirname(f"{path}/{module_path}.py")),
-                ]
 
             path = base_path(self.rel_import_path)
             file_paths = candidates(path)
@@ -193,8 +217,7 @@ class GlobalContext:
 
         def find_loaded(file_paths: list[tuple[str, str, str | None]]) -> ModuleType | None:
             for ctx_name, _, _ in file_paths:
-                mod_ctx = self.manager.get(ctx_name)
-                if mod_ctx and mod_ctx.module:
+                if mod_ctx := self.find_module_ctx(ctx_name):
                     self.imports.add(mod_ctx.get_name())
                     return mod_ctx.module
             return None
@@ -243,6 +266,8 @@ class GlobalContext:
             # with the old rules, a plain module's relative imports started where this one did
             global_ctx.legacy_rel_import_path = path
         global_ctx.set_auto_start(self.auto_start)
+        global_ctx.module = mod
+        global_ctx.importer = self
         try:
             file = await Function.hass.async_add_executor_job(FileSource.read, file_path)
             await self.manager.load_file(global_ctx, file)
@@ -255,7 +280,8 @@ class GlobalContext:
             )
             global_ctx.stop()
             raise
-        global_ctx.module = mod
+        finally:
+            global_ctx.importer = None
         self.imports.add(ctx_name)
         return mod
 

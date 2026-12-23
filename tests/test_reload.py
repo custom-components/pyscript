@@ -295,3 +295,43 @@ def shutdown(trigger_time=None):
         await hass.services.async_call("pyscript", "reload", {}, blocking=True)
         assert "world global_ctx=apps.world xyz=" in caplog.text
         assert GlobalContextMgr.get("apps.world").file.name == package
+
+
+@pytest.mark.asyncio
+async def test_reload_modules_that_import_each_other(hass, tmp_path):
+    """A changed module reloads everything that imports it, also through a circle of imports."""
+    hass.config.config_dir = str(tmp_path)
+    (tmp_path / "configuration.yaml").write_text("pyscript:\n")
+    modules = tmp_path / FOLDER / "modules"
+    modules.mkdir(parents=True)
+    (modules / "first.py").write_text("import second, low\n\ndef values():\n    return [low.VALUE]\n")
+    (modules / "second.py").write_text(
+        "import first, high\n\ndef values():\n    return first.values() + [high.VALUE]\n"
+    )
+    (modules / "low.py").write_text("VALUE = 1")
+    (modules / "high.py").write_text("VALUE = 10")
+    (tmp_path / FOLDER / "hello.py").write_text("""
+import first, second
+
+@service(supports_response="only")
+def get_values():
+    return {"first": first.values(), "second": second.values()}
+""")
+
+    async def get_values():
+        return await hass.services.async_call("pyscript", "get_values", blocking=True, return_response=True)
+
+    with (
+        patch("custom_components.pyscript.watchdog_start", return_value=None),
+        patch("custom_components.pyscript.install_requirements", return_value=None),
+    ):
+        assert await async_setup_component(hass, "pyscript", {DOMAIN: {}})
+        await hass.async_start()
+        await hass.async_block_till_done()
+        assert await get_values() == {"first": [1], "second": [1, 10]}
+
+        for name, value in {"low": 2, "high": 20}.items():
+            (modules / f"{name}.py").write_text(f"VALUE = {value}")
+            await hass.services.async_call("pyscript", "reload", {}, blocking=True)
+            low, high = (2, 10) if name == "low" else (2, 20)
+            assert await get_values() == {"first": [low], "second": [low, high]}
