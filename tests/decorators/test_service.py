@@ -363,7 +363,7 @@ def any_data(**kwargs):
 
 @service
 def needs_level(level, *, unit, trigger_type, context, **kwargs):
-    pyscript.done = [level, unit, trigger_type, type(context).__name__]
+    pyscript.done = [level, unit, trigger_type, type(context).__name__, context.user_id]
 """)
 
     # the fixture fails on an unconsumed pyscript.done if a function ran
@@ -378,7 +378,7 @@ def needs_level(level, *, unit, trigger_type, context, **kwargs):
     with pytest.raises(vol.Invalid, match="required key not provided at 'unit'"):
         await hass.services.async_call("pyscript", "needs_level", {"level": 5}, blocking=True)
     await hass.services.async_call("pyscript", "needs_level", {"level": 5, "unit": "%"}, blocking=True)
-    await pyscript.wait_done([5, "%", "service", "Context"])
+    await pyscript.wait_done([5, "%", "service", "Context", None])
 
     # the arguments the call adds itself aren't service data
     for name in ("trigger_type", "context"):
@@ -391,8 +391,9 @@ def needs_level(level, *, unit, trigger_type, context, **kwargs):
         "needs_level",
         {"level": 6, "unit": "%", "trigger_type": "state", "context": "fake"},
         blocking=True,
+        context=Context(user_id="1234"),
     )
-    await pyscript.wait_done([6, "%", "service", "Context"])
+    await pyscript.wait_done([6, "%", "service", "Context", "1234"])
 
 
 @pytest.mark.asyncio
