@@ -335,3 +335,49 @@ def get_values():
             await hass.services.async_call("pyscript", "reload", {}, blocking=True)
             low, high = (2, 10) if name == "low" else (2, 20)
             assert await get_values() == {"first": [low], "second": [low, high]}
+
+
+@pytest.mark.asyncio
+async def test_reload_one_context_starts_all_it_loads(hass, tmp_path):
+    """Everything that is loaded because one context is reloaded starts running too."""
+    service = '@service(supports_response="only")\ndef {}():\n    return {{"value": {}}}\n'
+    hass.config.config_dir = str(tmp_path)
+    (tmp_path / "configuration.yaml").write_text("pyscript:\n  apps:\n    my_app:\n")
+    folder = tmp_path / FOLDER
+    (folder / "modules").mkdir(parents=True)
+    (folder / "apps" / "my_app").mkdir(parents=True)
+    (folder / "modules" / "low.py").write_text("VALUE = 1")
+    (folder / "modules" / "high.py").write_text("import low\n\n" + service.format("high", "low.VALUE"))
+    (folder / "hello.py").write_text("import high\n\n" + service.format("hello", "high.low.VALUE"))
+    (folder / "apps" / "my_app" / "part.py").write_text("VALUE = 1")
+    (folder / "apps" / "my_app" / "__init__.py").write_text(
+        "from .part import VALUE\n\n" + service.format("my_app", "VALUE")
+    )
+
+    async def reload_and_call(global_ctx, *names):
+        await hass.services.async_call("pyscript", "reload", {"global_ctx": global_ctx}, blocking=True)
+        return [
+            (await hass.services.async_call("pyscript", name, blocking=True, return_response=True))["value"]
+            for name in names
+        ]
+
+    with (
+        patch("custom_components.pyscript.watchdog_start", return_value=None),
+        patch("custom_components.pyscript.install_requirements", return_value=None),
+    ):
+        assert await async_setup_component(hass, "pyscript", {DOMAIN: {"apps": {"my_app": None}}})
+        await hass.async_start()
+        await hass.async_block_till_done()
+
+        # a module, which reloads the module and the script that import it
+        (folder / "modules" / "low.py").write_text("VALUE = 2")
+        assert await reload_and_call("modules.low", "high", "hello") == [2, 2]
+
+        # a file inside an app, which reloads the app
+        (folder / "apps" / "my_app" / "part.py").write_text("VALUE = 3")
+        assert await reload_and_call("apps.my_app.part", "my_app") == [3]
+
+        # a script that now imports a module that was not loaded before
+        (folder / "modules" / "extra.py").write_text(service.format("extra", "4"))
+        (folder / "hello.py").write_text("import extra")
+        assert await reload_and_call("file.hello", "extra") == [4]

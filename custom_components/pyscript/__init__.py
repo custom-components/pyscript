@@ -159,16 +159,15 @@ async def update_yaml_config(hass: HomeAssistant, config_entry: ConfigEntry) -> 
     return False
 
 
-def start_global_contexts(global_ctx_only: str | None = None) -> None:
-    """Start all the file and apps global contexts."""
+def start_global_contexts(global_ctx_names: set[str] | None = None) -> None:
+    """Start the given global contexts, or all of them if not given."""
     start_list = []
     for global_ctx_name, global_ctx in GlobalContextMgr.items():
         idx = global_ctx_name.find(".")
         if idx < 0 or global_ctx_name[0:idx] not in {"file", "apps", "modules", "scripts"}:
             continue
-        if global_ctx_only is not None and global_ctx_only != "*":
-            if global_ctx_name != global_ctx_only and not global_ctx_name.startswith(global_ctx_only + "."):
-                continue
+        if global_ctx_names is not None and global_ctx_name not in global_ctx_names:
+            continue
         global_ctx.set_auto_start(True)
         start_list.append(global_ctx)
     for global_ctx in start_list:
@@ -352,9 +351,10 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         await State.get_service_params()
 
         await install_requirements(hass, config_entry, pyscript_folder)
-        await load_scripts(hass, config_entry.data, global_ctx_only=global_ctx_only)
+        loaded = await load_scripts(hass, config_entry.data, global_ctx_only=global_ctx_only)
 
-        start_global_contexts(global_ctx_only=global_ctx_only)
+        # reloading one context also loads others, such as the scripts that import a module
+        start_global_contexts(loaded if global_ctx_only else None)
 
     async_register_admin_service(hass, DOMAIN, SERVICE_RELOAD, reload_scripts_handler, ADMIN_SERVICE_SCHEMA)
 
@@ -496,7 +496,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
     await watchdog_start(hass, pyscript_folder, reload_scripts_handler)
 
     if doing_reload:
-        start_global_contexts(global_ctx_only="*")
+        start_global_contexts()
 
     hass.data[DOMAIN][UNSUB_LISTENERS].append(async_at_started(hass, hass.data[DOMAIN][PERSISTENCE].started))
     return True
@@ -541,8 +541,8 @@ async def unload_scripts(global_ctx_only: str | None = None, unload_all: bool = 
 @bind_hass
 async def load_scripts(
     hass: HomeAssistant, config_data: Mapping[str, Any], global_ctx_only: str | None = None
-) -> None:
-    """Load all python scripts in FOLDER."""
+) -> set[str]:
+    """Load all python scripts in FOLDER, and return the names of the global contexts it loaded."""
 
     @dataclass
     class ScriptInfo:
@@ -663,7 +663,7 @@ async def load_scripts(
     if global_ctx_only is not None and global_ctx_only != "*":
         if global_ctx_only not in ctx_all and global_ctx_only not in ctx2files:
             _LOGGER.error("pyscript.reload: no global context '%s' to reload", global_ctx_only)
-            return
+            return set()
         if global_ctx_only not in ctx2files:
             ctx_delete.add(global_ctx_only)
         else:
@@ -776,3 +776,6 @@ async def load_scripts(
             await GlobalContextMgr.load_file(global_ctx, src_info.file, reload=reload)
         except Exception:
             _LOGGER.error("Failed to load %s", src_info.file.name)
+
+    # includes the modules that were loaded by an import
+    return {name for name, ctx in GlobalContextMgr.items() if ctx is not ctx_all.get(name)}
