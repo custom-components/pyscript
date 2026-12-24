@@ -296,7 +296,7 @@ reassigned_func = 1
     assert "function 'dup_func'" in caplog.text
     assert "function 'deleted_func'" in caplog.text
     assert "function 'reassigned_func'" in caplog.text
-    assert caplog.text.count("was redefined or deleted before its triggers started") == 3
+    assert caplog.text.count("is no longer referenced") == 3
 
     hass.states.async_set("pyscript.flag", "1")
     await hass.async_block_till_done()
@@ -354,7 +354,7 @@ def decorated_func():
     ctx = GlobalContextMgr.get("file.hello")
     assert len(ctx.dms) == 5
     assert ctx.dms_delay_start == set()
-    assert "was redefined or deleted before its triggers started" not in caplog.text
+    assert "is no longer referenced" not in caplog.text
 
     for flag, expected in (
         ("1", "kept"),
@@ -366,3 +366,21 @@ def decorated_func():
         hass.states.async_set("pyscript.flag", flag)
         await hass.async_block_till_done()
         assert await pyscript.wait_done() == expected
+
+
+@pytest.mark.asyncio
+async def test_service_redefined_before_start(pyscript, hass, caplog):
+    """Only the last of the services with the same name starts."""
+    await pyscript.start("""
+@service
+def dup():
+    pyscript.done = "old"
+
+@service
+def dup():
+    pyscript.done = "new"
+""")
+    assert len(GlobalContextMgr.get("file.hello").dms) == 1
+    assert "hello.py line 3) is no longer referenced" in caplog.text
+    await hass.services.async_call(DOMAIN, "dup", {}, blocking=True)
+    assert await pyscript.wait_done() == "new"

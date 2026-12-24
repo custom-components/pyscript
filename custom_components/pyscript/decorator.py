@@ -277,6 +277,21 @@ class FunctionDecoratorManager(DecoratorManager):
         self.func_var_finalizer = weakref.finalize(eval_func_var, on_func_var_deleted)
         self.func_var_finalizer.atexit = False
 
+    async def start(self) -> None:
+        """Start all decorators, unless the function is no longer referenced."""
+        # the finalizer runs as soon as the function is deleted, while its callback waits for the loop
+        if not self.func_var_finalizer.alive:
+            self.logger.warning(
+                "function '%s' (%s line %d) is no longer referenced (redefined or deleted), "
+                "so its triggers and services won't start",
+                self.eval_func.name,
+                self.eval_func.source.location(),
+                self.eval_func.func_def.lineno,
+            )
+            self.update_status(DecoratorManagerStatus.INVALID)
+            return
+        await super().start()
+
     async def _call(self, data: DispatchData) -> None:
         handlers = self.get_decorators(CallHandlerDecorator)
         result_handlers = self.get_decorators(CallResultHandlerDecorator)
