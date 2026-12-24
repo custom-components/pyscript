@@ -156,6 +156,20 @@ async def test_notify_del_forgets_last_value(hass):
     assert "sensor.unwatch_last" not in State.notify_var_last
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("attr", ["value", "new_attributes", "var_name", "context"])
+async def test_setattr_named_like_set_parameter(hass, attr):
+    """Test setattr() sets an attribute named like a parameter of State.set()."""
+    State.init(hass)
+    hass.states.async_set("pyscript.setattr_names", "on", {"other": 1})
+
+    State.setattr(f"pyscript.setattr_names.{attr}", 5)
+
+    state = hass.states.get("pyscript.setattr_names")
+    assert state.state == "on"
+    assert state.attributes == {"other": 1, attr: 5}
+
+
 def test_state_val_conversions():
     """Test helper conversion methods exposed on StateVal."""
     float_state = StateVal(HassState("test.float", "123.45"))

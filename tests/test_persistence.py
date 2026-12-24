@@ -121,6 +121,15 @@ state.persist("pyscript.Later")
     }
 
 
+async def test_default_attribute_named_like_set_parameter(hass, hass_storage, pyscript):
+    """Add a missing default attribute named like a parameter of State.set()."""
+    seed(hass_storage, {"pyscript.counter": record("42", {"units": "events"})})
+    await pyscript.start('state.persist("pyscript.counter", 0, {"units": "other", "value": 7})')
+    state = hass.states.get("pyscript.counter")
+    assert state.state == "42"
+    assert state.attributes == {"units": "events", "value": 7}
+
+
 async def test_changes_and_deletion(hass, hass_storage, pyscript, caplog):
     """Keep the first deadline and read the latest state, including external changes."""
     seed(hass_storage, {"pyscript.retired": record("remove me")})
