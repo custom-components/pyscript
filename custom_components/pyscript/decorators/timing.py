@@ -25,6 +25,9 @@ from .base import AutoKwargsDecorator
 
 _LOGGER = logging.getLogger(__name__)
 
+# a date that omits the year, at the start of a datetime, eg: "12/24 18:00"
+YEARLESS_DATE_RE = re.compile(r"\d+[-/]\d+(?![-/\d])")
+
 
 def dt_now():
     """Return current time."""
@@ -248,6 +251,26 @@ class TrigTime:
         return result
 
     @classmethod
+    async def next_yearly(cls, date_time_str, now, startup_time):
+        """Return the next time of a datetime that omits the year."""
+        this_t = None
+        # Start with last year, since an offset can move its date into this year. Eight years
+        # is the longest time between two Feb 29.
+        for year in range(now.year - 1, now.year + 9):
+            try:
+                this_t, _ = await cls.parse_date_time(
+                    date_time_str, 0, dt.datetime(year, 1, 1), startup_time
+                )
+            except ValueError:
+                # Feb 29 in a year that doesn't have it
+                continue
+            if now < this_t or now == this_t == startup_time:
+                break
+        if this_t is None:
+            raise ValueError(f"invalid date in '{date_time_str}'")
+        return this_t
+
+    @classmethod
     async def timer_trigger_next(cls, time_spec, now, startup_time):
         """Return the next trigger time based on the given time and time specification."""
         next_time = None
@@ -291,13 +314,17 @@ class TrigTime:
                     next_time_adj = now + delta
 
             elif len(match1) == 3:
-                this_t, _ = await cls.parse_date_time(match1[1].strip(), 0, now, startup_time)
-                day_offset = (now - this_t).days + 1
-                if day_offset != 0 and this_t != startup_time:
-                    #
-                    # Try a day offset (won't make a difference if spec has full date)
-                    #
-                    this_t, _ = await cls.parse_date_time(match1[1].strip(), day_offset, now, startup_time)
+                date_time_str = match1[1].strip()
+                if YEARLESS_DATE_RE.match(date_time_str):
+                    this_t = await cls.next_yearly(date_time_str, now, startup_time)
+                else:
+                    this_t, _ = await cls.parse_date_time(date_time_str, 0, now, startup_time)
+                    day_offset = (now - this_t).days + 1
+                    if day_offset != 0 and this_t != startup_time:
+                        #
+                        # Try a day offset (won't make a difference if spec has full date)
+                        #
+                        this_t, _ = await cls.parse_date_time(date_time_str, day_offset, now, startup_time)
                 startup = now == this_t and now == startup_time
                 if (now < this_t or startup) and (next_time is None or this_t < next_time):
                     next_time_adj = next_time = this_t
