@@ -19,6 +19,7 @@ from homeassistant.core import Context, HomeAssistant
 from .eval import AstEval
 
 if TYPE_CHECKING:
+    from .global_ctx import GlobalContext
     from .source import Source
 
 _LOGGER = logging.getLogger(__name__)
@@ -72,6 +73,8 @@ class Decorator(ABC):
 
     args: list[Any]
     kwargs: dict[str, Any]
+    # the global context where the decorator is written
+    global_ctx: GlobalContext
     # the decorator in the script, for error locations; None if not created from source (eg: task.wait_until)
     ast_node: ast.AST | None = None
     # the code that has ast_node, which can be a module's: modules decorate functions for scripts too;
@@ -88,6 +91,7 @@ class Decorator(ABC):
         """Remember where the decorator is written: the code that ast_ctx runs now."""
         self.ast_node = node
         self.ast_source = ast_ctx.current_source
+        self.global_ctx = ast_ctx.global_ctx
 
     async def validate(self) -> None:
         """Validate the arguments."""

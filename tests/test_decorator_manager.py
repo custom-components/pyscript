@@ -561,11 +561,13 @@ async def test_expression_decorator_logs_eval_exceptions_via_manager():
     assert str(ast_ctx.logged_exceptions[0]) == "eval failed: 7"
 
 
-def test_expression_decorator_create_expression_uses_manager_context():
-    """create_expression() should build AstEval with the manager context."""
+def test_expression_decorator_create_expression_uses_origin_context():
+    """create_expression() should build AstEval with the global context where the decorator is written."""
     FakeAstEvalForExpression.instances = []
     dm = DummyManager(DummyAstCtx())
+    origin_ctx = DummyAstCtx()
     decorator = ExpressionTestDecorator([], {})
+    decorator.set_origin(origin_ctx)
     dm.add(decorator)
 
     with (
@@ -579,7 +581,7 @@ def test_expression_decorator_create_expression_uses_manager_context():
     ast_eval = FakeAstEvalForExpression.instances[0]
     assert ast_eval.name == dm.name
     assert ast_eval.source.name == "expression_test"
-    assert ast_eval.global_ctx is dm.ast_ctx.global_ctx
+    assert ast_eval.global_ctx is origin_ctx.global_ctx
     assert ast_eval.parse_calls == [("value > 1", "eval")]
     install_ast_funcs.assert_called_once_with(ast_eval)
 

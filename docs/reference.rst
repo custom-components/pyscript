@@ -2262,6 +2262,9 @@ reloaded, even though the module itself is not. The same goes for a trigger func
 of those trigger functions runs, or in a task the module code starts with ``task.create()``.
 However, ``@task_unique`` and ``task.unique()`` in the module's code still register their names in
 the module file, not in the script or app (see `this section <#task-unique-function>`__).
+Expressions in the module's decorators (e.g., in ``@state_trigger``) also use the variables, functions
+and imports of the module file, not of the script or app, even if the script or app passes the expression
+to the factory.
 
 Here's an example:
 

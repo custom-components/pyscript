@@ -55,17 +55,19 @@ class ExpressionDecorator(Decorator, ABC):
     def create_expression(self, expression: str) -> None:
         """Create AstEval expression."""
         _LOGGER.debug("Create expression: %s, %s", expression, self)
+        # the decorator's name marks the expression's own line numbers in a traceback
         dec_name = self.name
         if isinstance(self.dm, FunctionDecoratorManager):
             dec_name = "@" + dec_name + "()"
 
-        # the decorator's name marks the expression's own line numbers in a traceback
         text = strip_trigger_expr(expression)
         if self.ast_source is None:
             source = Source(dec_name, text)
+            global_ctx = self.dm.ast_ctx.global_ctx
         else:
             source = StringSource.from_code(dec_name, text, origin=self.ast_source)
-        self._ast_expression = AstEval(self.dm.ast_ctx.global_ctx, source, name=self.dm.name)
+            global_ctx = self.global_ctx
+        self._ast_expression = AstEval(global_ctx, source, name=self.dm.name)
         self._ast_expression.owner_global_ctx = self.dm.ast_ctx.owner_global_ctx
         Function.install_ast_funcs(self._ast_expression)
         self._ast_expression.parse(mode="eval")
