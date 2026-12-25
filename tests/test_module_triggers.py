@@ -1,4 +1,4 @@
-"""Test that triggers a script creates by calling a module are stopped when the script reloads."""
+"""Test triggers that a module creates for a script."""
 
 import asyncio
 import re
@@ -133,3 +133,102 @@ async def test_module_triggers_stop_on_reload(hass, caplog):
                 "task b": 1,
             }
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "decorators",
+    [
+        '@state_trigger("int(pyscript.var1) > LIMIT", state_check_now=True)',
+        '@event_trigger("test_event", "int(pyscript.var1) > LIMIT")',
+        '@event_trigger("test_event")\n    @state_active("int(pyscript.var1) > LIMIT")',
+    ],
+    ids=["state_trigger", "event_trigger", "state_active"],
+)
+async def test_module_decorator_expression_names(pyscript, decorators):
+    """An expression in a module's decorator looks up names in the module, not in the script that applies it."""
+    pyscript.hass.states.async_set("pyscript.var1", "5")
+    pyscript.add_file(
+        "modules/wrappers.py",
+        f"""
+LIMIT = 3
+
+def wrap(func):
+    {decorators}
+    def wrapper():
+        func()
+    return wrapper
+""",
+    )
+    await pyscript.start("""
+import wrappers
+
+LIMIT = 100
+
+@wrappers.wrap
+def func1():
+    pyscript.done = "called"
+""")
+    pyscript.hass.bus.async_fire("test_event")
+    await pyscript.wait_done("called")
+
+
+@pytest.mark.asyncio
+async def test_module_decorator_expression_passed_by_script(pyscript):
+    """An expression that a script passes to a module's decorator looks up names in the module too."""
+    pyscript.add_file(
+        "modules/wrappers.py",
+        """
+LIMIT = 3
+
+def when(expr):
+    def deco(func):
+        @event_trigger("test_event", expr)
+        def wrapper():
+            func()
+        return wrapper
+    return deco
+""",
+    )
+    await pyscript.start("""
+import wrappers
+
+LIMIT = 100
+
+@wrappers.when("int(value) > LIMIT")
+def func1():
+    pyscript.done = "called"
+""")
+    pyscript.hass.bus.async_fire("test_event", {"value": "5"})
+    await pyscript.wait_done("called")
+
+
+@pytest.mark.asyncio
+async def test_stacked_decorator_expression_names(pyscript):
+    """The script's own decorator above a module's one looks up names in the script."""
+    pyscript.add_file(
+        "modules/wrappers.py",
+        """
+LIMIT = 3
+
+def wrap(func):
+    @event_trigger("module_event", "LIMIT == 3")
+    def wrapper(event_type=None):
+        func(event_type)
+    return wrapper
+""",
+    )
+    await pyscript.start("""
+import wrappers
+
+LIMIT = 100
+
+@event_trigger("script_event", "LIMIT == 100")
+@wrappers.wrap
+def func1(event_type):
+    pyscript.done = event_type
+""")
+    pyscript.hass.bus.async_fire("module_event")
+    await pyscript.wait_done("module_event")
+    pyscript.hass.bus.async_fire("script_event")
+    await pyscript.wait_done("script_event")
