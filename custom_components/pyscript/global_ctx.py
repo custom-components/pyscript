@@ -79,6 +79,9 @@ class GlobalContext:
 
     async def start_manager(self, dm: FunctionDecoratorManager) -> None:
         """Start a decorator manager, and forget it if it doesn't start."""
+        if not self.auto_start:
+            # the context was stopped before the manager got to start
+            return
         # add it first, so stop() also stops a manager that is still starting
         self.dms.add(dm)
         await dm.safe_await(dm.start())

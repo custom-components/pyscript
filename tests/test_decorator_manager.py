@@ -1067,6 +1067,7 @@ async def test_global_context_start_and_stop_schedule_decorator_managers(hass):
 
     with patch.object(Function, "hass", hass):
         global_ctx = GlobalContext("file.hello")
+        global_ctx.set_auto_start(True)
         manager = DummyAsyncManager()
 
         global_ctx.dms_delay_start.add(manager)
@@ -1102,6 +1103,7 @@ async def test_global_context_stops_manager_that_is_still_starting(hass):
 
     with patch.object(Function, "hass", hass):
         global_ctx = GlobalContext("file.hello")
+        global_ctx.set_auto_start(True)
         manager = SlowManager()
         global_ctx.dms_delay_start.add(manager)
 
@@ -1128,6 +1130,7 @@ async def test_global_context_forgets_manager_that_did_not_start(hass):
 
     with patch.object(Function, "hass", hass):
         global_ctx = GlobalContext("file.hello")
+        global_ctx.set_auto_start(True)
         manager = InvalidManager()
         global_ctx.dms_delay_start.add(manager)
 
@@ -1139,6 +1142,21 @@ async def test_global_context_forgets_manager_that_did_not_start(hass):
         await hass.async_block_till_done()
 
     assert manager.stop_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_global_context_stopped_before_manager_starts():
+    """A manager should not start if its context was stopped first."""
+    global_ctx = GlobalContext("file.hello")
+    global_ctx.set_auto_start(True)
+    manager = DummyAsyncManager()
+
+    starting = global_ctx.start_manager(manager)
+    global_ctx.stop()
+    await starting
+
+    assert manager.start_calls == 0
+    assert global_ctx.dms == set()
 
 
 @pytest.mark.asyncio
