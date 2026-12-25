@@ -416,15 +416,9 @@ class TimeActiveDecorator(TriggerHandlerDecorator, AutoKwargsDecorator):
             else:
                 now = dt_now()
 
-            for time_spec in self.args:
-                _LOGGER.debug("time_spec %s, %s", time_spec, self)
-                _LOGGER.debug("time_active now %s, %s", now, self)
-                if await TrigTime.timer_active_check(time_spec, now, self.dm.startup_time):
-                    self.last_trig_time = time.monotonic()
-                    if data is not self._pending_data:
-                        self._pending_data = None
-                    return True
-            return False
+            _LOGGER.debug("time_active now %s, %s", now, self)
+            if not await TrigTime.timer_active_check(self.args, now, self.dm.startup_time):
+                return False
 
         self.last_trig_time = time.monotonic()
         if data is not self._pending_data:

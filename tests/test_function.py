@@ -1092,6 +1092,64 @@ def func1(var_name=None, value=None):
 
 
 @pytest.mark.asyncio
+async def test_time_active_multiple_args(hass):
+    """Test @time_active needs any of its positive arguments and none of its "not" arguments to match."""
+    notify_q = asyncio.Queue(0)
+
+    await setup_script(
+        hass,
+        notify_q,
+        None,
+        [dt(2020, 7, 1, 12, 30, 0, 0)],
+        """
+ran = []
+
+@event_trigger("test_event")
+@time_active("not range(12:00, 13:00)", "not range(20:00, 21:00)")
+def in_first_not():
+    ran.append("in_first_not")
+
+@event_trigger("test_event")
+@time_active("not range(20:00, 21:00)", "not range(12:00, 13:00)")
+def in_second_not():
+    ran.append("in_second_not")
+
+@event_trigger("test_event")
+@time_active("range(8:00, 22:00)", "not range(12:00, 13:00)")
+def in_range_and_not():
+    ran.append("in_range_and_not")
+
+@event_trigger("test_event")
+@time_active("range(20:00, 21:00)", "not cron(* 1 * * *)")
+def outside_range():
+    ran.append("outside_range")
+
+@event_trigger("test_event")
+@time_active("range(1:00, 2:00)", "range(12:00, 13:00)", "not range(20:00, 21:00)")
+def in_second_range():
+    ran.append("in_second_range")
+
+@event_trigger("test_event")
+@time_active("not range(1:00, 2:00)", "not range(20:00, 21:00)")
+def outside_nots():
+    ran.append("outside_nots")
+
+@event_trigger("test_report")
+def report():
+    pyscript.done = sorted(ran)
+""",
+    )
+
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+
+    hass.bus.async_fire("test_event")
+    await hass.async_block_till_done()
+    hass.bus.async_fire("test_report")
+    assert literal_eval(await wait_until_done(notify_q)) == ["in_second_range", "outside_nots"]
+
+
+@pytest.mark.asyncio
 async def test_state_trigger_time(hass, caplog):
     """Test state trigger."""
     notify_q = asyncio.Queue(0)
