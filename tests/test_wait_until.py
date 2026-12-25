@@ -76,3 +76,35 @@ def func():
     await pyscript.wait_done("waiting")
     await pyscript.wait_done("cancelled")
     assert "test_event" not in pyscript.hass.bus.async_listeners()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("args", "trigger_type"),
+    [
+        ("""state_trigger="pyscript.var1 == '1'", timeout=0""", "state"),
+        ("""state_trigger="pyscript.var1 == '1'", timeout=-5""", "state"),
+        ("""state_trigger="pyscript.var1 == '2'", timeout=0""", "timeout"),
+        ("""event_trigger="test_event", timeout='1e-6'""", "timeout"),
+        ("timeout=0", "timeout"),
+        ("timeout=None", "none"),
+        # its stop() dispatches "shutdown"
+        ("""time_trigger=["shutdown", "once(2030/07/01 12:00:00)"], timeout=1e-6""", "timeout"),
+    ],
+)
+async def test_wait_until_timeout(pyscript, args, trigger_type):
+    """timeout=0 and a negative timeout only check the state trigger."""
+    pyscript.hass.states.async_set("pyscript.var1", "1")
+    await pyscript.start(f"""
+@time_trigger("startup")
+def func():
+    pyscript.done = task.wait_until({args})["trigger_type"]
+""")
+    await pyscript.wait_done(trigger_type)
+
+
+@pytest.mark.asyncio
+async def test_wait_until_bad_timeout(pyscript):
+    """A timeout that isn't a number is an error."""
+    await pyscript.start("""task.wait_until(event_trigger="test_event", timeout="abc")""")
+    await pyscript.wait_exception(ValueError, match="could not convert string to float: 'abc'")
