@@ -1883,10 +1883,11 @@ It takes the following keyword arguments (all are optional):
 - ``mqtt_trigger=None`` can be set to a string or list of two strings, just like
   ``@mqtt_trigger``. The first string is the MQTT topic, and the second string
   (when the setting is a two-element list) is an expression based on the message variables.
+- ``encoding="utf-8"`` is used with ``mqtt_trigger`` to specify the payload decoding encoding.
 - ``webhook_trigger=None`` can be set to a string or list of two strings, just like ``@webhook_trigger``. The first string is the webhook id, and the second string (when the setting is a two-element list) is an expression based on the message variables.
-- ``webhook_local_only=True`` is used with ``webhook_trigger`` to specify whether to only allow
+- ``local_only=True`` is used with ``webhook_trigger`` to specify whether to only allow
   local webhooks.
-- ``webhook_methods={"POST", "PUT"}`` is used with ``webhook_trigger`` to specify allowed webhook
+- ``methods={"POST", "PUT"}`` is used with ``webhook_trigger`` to specify allowed webhook
   request methods.
 - ``timeout=None`` an overall timeout in seconds, which can be floating point.
   ``timeout=0`` returns without waiting, after the initial check of ``state_trigger``.

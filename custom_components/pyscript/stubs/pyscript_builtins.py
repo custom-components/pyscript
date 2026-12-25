@@ -572,10 +572,10 @@ class task:
         time_trigger: str | list[str] | None = None,
         event_trigger: str | list[str] | None = None,
         mqtt_trigger: str | list[str] | None = None,
-        mqtt_trigger_encoding: str | None = None,
+        encoding: str | None = None,
         webhook_trigger: str | list[str] | None = None,
-        webhook_local_only: bool = True,
-        webhook_methods: list[WebhookMethod] = ["POST", "PUT"],
+        local_only: bool = True,
+        methods: list[WebhookMethod] = ["POST", "PUT"],
         timeout: int | float | None = None,
         state_check_now: bool = True,
         state_hold: int | float | None = None,
@@ -588,10 +588,10 @@ class task:
             time_trigger: Time specifications matching ``@time_trigger`` semantics.
             event_trigger: Event types or filters matching ``@event_trigger`` semantics.
             mqtt_trigger: MQTT topics or filters matching ``@mqtt_trigger`` semantics.
-            mqtt_trigger_encoding: Character encoding for MQTT payload decoding; defaults to ``"utf-8"`` when omitted.
+            encoding: Character encoding for MQTT payload decoding; defaults to ``"utf-8"`` when omitted.
             webhook_trigger: Webhook ids matching ``@webhook_trigger`` semantics.
-            webhook_local_only: Limit webhooks to local network clients when ``True``.
-            webhook_methods: Allowed HTTP methods for webhook triggers.
+            local_only: Limit webhooks to local network clients when ``True``.
+            methods: Allowed HTTP methods for webhook triggers.
             timeout: Seconds to wait before returning ``trigger_type="timeout"``.
             state_check_now: Evaluate state expressions immediately when ``True``.
             state_hold: Seconds a state expression must remain true before returning.

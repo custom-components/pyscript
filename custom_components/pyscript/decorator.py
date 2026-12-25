@@ -121,6 +121,11 @@ class DecoratorRegistry:
             kwargs = kwargs.copy()
             for i, arg in enumerate(args):
                 key = LEGACY_WAIT_UNTIL_ARGS[i]
+                key = {
+                    "mqtt_trigger_encoding": "encoding",
+                    "webhook_local_only": "local_only",
+                    "webhook_methods": "methods",
+                }.get(key, key)
                 if key in kwargs:
                     raise TypeError(f"task.wait_until() got multiple values for argument '{key}'")
                 kwargs[key] = arg
