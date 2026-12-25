@@ -710,8 +710,8 @@ to a single one.
 Additional keyword parameters can be passed to the trigger function by setting the optional
 ``kwargs`` parameter to a ``dict`` with the keywords and values.
 
-Several of the time specifications use a ``datetime`` format, which is ISO: ``yyyy/mm/dd hh:mm:ss``,
-with the following features:
+Several of the time specifications use a ``datetime`` format, which is ``yyyy/mm/dd hh:mm:ss`` or
+``yyyy-mm-ddThh:mm:ss`` (ISO, as returned by ``datetime.isoformat()``), with the following features:
 
 - There is no time-zone (local is assumed).
 - The date is optional, and the year can be omitted with just ``mm/dd``.

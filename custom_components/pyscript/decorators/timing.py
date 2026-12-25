@@ -113,9 +113,9 @@ class TrigTime:
 
         dt_str_orig = dt_str = date_time_str.strip().lower()
         #
-        # parse the date
+        # parse the date, and the T (lower case here) that ISO format puts before the time
         #
-        match0 = re.match(r"0*(\d+)[-/]0*(\d+)(?:[-/]0*(\d+))?", dt_str)
+        match0 = re.match(r"0*(\d+)[-/]0*(\d+)(?:[-/]0*(\d+))?t?", dt_str)
         match1 = re.match(r"(\w+)", dt_str)
         if match0:
             if match0[3]:
