@@ -332,9 +332,12 @@ class State:
         parts = var_attr_name.split(".")
         if len(parts) != 3:
             raise NameError(f"invalid name {var_attr_name} (should be 'domain.entity.attr')")
-        if not cls.exist(f"{parts[0]}.{parts[1]}"):
-            raise NameError(f"state {parts[0]}.{parts[1]} doesn't exist")
-        cls.set(f"{parts[0]}.{parts[1]}", **{parts[2]: value})
+        var_name = f"{parts[0]}.{parts[1]}"
+        state = cls.hass.states.get(var_name)
+        if state is None:
+            raise NameError(f"state {var_name} doesn't exist")
+        # not passed as a keyword, since the attribute can be named like a parameter of set()
+        cls.set(var_name, state.state, {**state.attributes, parts[2]: value})
 
     @classmethod
     async def persist(cls, var_name, default_value=None, default_attributes=None):
@@ -350,8 +353,7 @@ class State:
         elif exists and default_attributes is not None:
             # Patch the attributes with new values if necessary
             current = cls.hass.states.get(var_name)
-            new_attributes = {k: v for (k, v) in default_attributes.items() if k not in current.attributes}
-            cls.set(var_name, current.state, **new_attributes)
+            cls.set(var_name, current.state, {**default_attributes, **current.attributes})
 
     @classmethod
     def exist(cls, var_name):
