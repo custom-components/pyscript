@@ -370,12 +370,14 @@ class DummyAsyncManager:
 
     def __init__(self) -> None:
         """Initialize the dummy async manager."""
+        self.status = DecoratorManagerStatus.VALIDATED
         self.start_calls = 0
         self.stop_calls = 0
 
     async def start(self) -> None:
         """Record manager start."""
         self.start_calls += 1
+        self.status = DecoratorManagerStatus.RUNNING
 
     async def stop(self) -> None:
         """Record manager stop."""
@@ -418,6 +420,7 @@ class FakeFunctionDecoratorManager:
     async def start(self) -> None:
         """Record manager start."""
         self.start_calls += 1
+        self.status = DecoratorManagerStatus.RUNNING
 
     async def stop(self) -> None:
         """Record manager stop."""
@@ -1066,9 +1069,9 @@ async def test_global_context_start_and_stop_schedule_decorator_managers(hass):
 
     with patch.object(Function, "hass", hass):
         global_ctx = GlobalContext("file.hello")
+        global_ctx.set_auto_start(True)
         manager = DummyAsyncManager()
 
-        global_ctx.dms.add(manager)
         global_ctx.dms_delay_start.add(manager)
 
         global_ctx.start()
@@ -1084,6 +1087,78 @@ async def test_global_context_start_and_stop_schedule_decorator_managers(hass):
     assert global_ctx.dms == set()
     assert global_ctx.dms_delay_start == set()
     assert global_ctx.auto_start is False
+
+
+@pytest.mark.asyncio
+async def test_global_context_stops_manager_that_is_still_starting(hass):
+    """stop() should also stop a manager whose start() hasn't finished yet."""
+    setup_global_context_function_hass(hass)
+    finish_start = asyncio.Event()
+
+    class SlowManager(DummyAsyncManager):
+        """Manager that waits while starting."""
+
+        async def start(self) -> None:
+            """Start, but don't return until told to."""
+            await super().start()
+            await finish_start.wait()
+
+    with patch.object(Function, "hass", hass):
+        global_ctx = GlobalContext("file.hello")
+        global_ctx.set_auto_start(True)
+        manager = SlowManager()
+        global_ctx.dms_delay_start.add(manager)
+
+        global_ctx.start()
+        await asyncio.sleep(0)
+        global_ctx.stop()
+        finish_start.set()
+        await hass.async_block_till_done()
+
+    assert manager.stop_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_global_context_forgets_manager_that_did_not_start(hass):
+    """A manager that isn't running after start() should not stay in the context."""
+    setup_global_context_function_hass(hass)
+
+    class InvalidManager(DummyAsyncManager):
+        """Manager that turns out to be invalid when it starts."""
+
+        async def start(self) -> None:
+            """Refuse to start."""
+            self.status = DecoratorManagerStatus.INVALID
+
+    with patch.object(Function, "hass", hass):
+        global_ctx = GlobalContext("file.hello")
+        global_ctx.set_auto_start(True)
+        manager = InvalidManager()
+        global_ctx.dms_delay_start.add(manager)
+
+        global_ctx.start()
+        await hass.async_block_till_done()
+        assert global_ctx.dms == set()
+
+        global_ctx.stop()
+        await hass.async_block_till_done()
+
+    assert manager.stop_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_global_context_stopped_before_manager_starts():
+    """A manager should not start if its context was stopped first."""
+    global_ctx = GlobalContext("file.hello")
+    global_ctx.set_auto_start(True)
+    manager = DummyAsyncManager()
+
+    starting = global_ctx.start_manager(manager)
+    global_ctx.stop()
+    await starting
+
+    assert manager.start_calls == 0
+    assert global_ctx.dms == set()
 
 
 @pytest.mark.asyncio
@@ -1116,7 +1191,7 @@ async def test_global_context_create_decorator_manager_delays_or_autostarts(hass
     assert delayed_dm.added == decorators
     assert delayed_dm.validate_calls == 1
     assert delayed_dm.start_calls == 0
-    assert delayed_dm in delayed_ctx.dms
+    assert delayed_dm not in delayed_ctx.dms
     assert delayed_dm in delayed_ctx.dms_delay_start
 
     assert immediate_dm.added == decorators

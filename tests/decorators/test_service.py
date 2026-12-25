@@ -99,8 +99,9 @@ def register_color(color):
         \"\"\"
         pass
 
-register_color("red")
-register_color("blue")
+    return text_color, schema_color
+
+color_services = [register_color("red"), register_color("blue")]
 """)
 
     integration = loader.Integration(

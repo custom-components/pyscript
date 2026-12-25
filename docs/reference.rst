@@ -1417,6 +1417,8 @@ externally. The string ``service_name`` argument is optional and defaults to ``"
 where ``FUNC_NAME`` is the name of the function. You can override that default by specifying
 a string with a single period of the form ``"DOMAIN.SERVICE"``. Multiple arguments and multiple
 ``@service`` decorators can be used to register multiple names (e.g., aliases) for the same function.
+As with triggers, the service is removed when its function is no longer referenced (see
+`Trigger Closures <#trigger-closures>`__), so if a file defines it twice, only the last one is used.
 
 The ``supports_response`` keyword argument can be set to one of three string values: ``"none"`` (the
 default), ``"only"``, or ``"optional"``, depending on whether the service provides no response, always
@@ -2254,7 +2256,8 @@ differ only in a couple of parameters (e.g., a common function in different room
 media setup). The trigger will be stopped when the function is no longer referenced in
 any scope. Typically the closure function is returned, and the return value is assigned
 to a variable. If that variable is re-assigned or deleted, the trigger function will be
-destroyed.
+destroyed. If that happens before it starts (e.g., a file defines the same trigger function twice),
+it never starts, and a warning is logged. The same rules apply to ``@service`` functions.
 
 The factory can also be in a module (e.g., ``modules/my_triggers.py``). A trigger function created
 by a call from a script or app belongs to that script or app, so it is also stopped when that file is
@@ -2463,14 +2466,20 @@ triggers and application logic, e.g.,
 
 .. code:: python
 
+   app_triggers = []
+
    def setup_triggers(room=None, level=None, some_list=None):
-       #
-       # define some trigger functions etc
-       #
-       pass
+       @state_trigger(f"binary_sensor.{room}_motion == 'on'")
+       def motion_light():
+           light.turn_on(entity_id=f"light.{room}", brightness=level)
+
+       # keep a reference to each trigger function, otherwise it won't run
+       app_triggers.append(motion_light)
 
    for inst in pyscript.app_config:
        setup_triggers(**inst)
+
+See `Trigger Closures <#trigger-closures>`__ for why the references are needed.
 
 Validating the configuration can be done either manually or with the ``voluptuous`` package.
 
