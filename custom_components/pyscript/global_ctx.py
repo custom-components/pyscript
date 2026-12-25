@@ -12,7 +12,7 @@ from homeassistant.config_entries import ConfigEntry
 
 from .const import CONF_HASS_IS_GLOBAL, CONFIG_ENTRY, DOMAIN, FOLDER, LOGGER_PATH
 from .decorator import DecoratorRegistry, FunctionDecoratorManager
-from .decorator_abc import Decorator, DecoratorManagerStatus
+from .decorator_abc import Decorator, DecoratorManagerStatus, TriggerDecorator
 from .eval import AstEval, EvalFuncVar, SymTable
 from .function import Function
 from .source import FileSource
@@ -85,6 +85,18 @@ class GlobalContext:
     def start(self) -> None:
         """Start any unstarted triggers."""
         for dm in self.dms_delay_start:
+            finalizer = getattr(dm, "func_var_finalizer", None)
+            if finalizer is not None and not finalizer.alive and dm.get_decorators(TriggerDecorator):
+                func = dm.eval_func
+                _LOGGER.warning(
+                    "function '%s' (%s line %d) was redefined or deleted before its triggers started",
+                    func.get_name(),
+                    func.source.location(),
+                    func.func_def.lineno,
+                )
+                dm.update_status(DecoratorManagerStatus.STOPPED)
+                self.dms.discard(dm)
+                continue
             Function.hass.async_create_task(dm.safe_await(dm.start()))
         self.dms_delay_start = set()
 
