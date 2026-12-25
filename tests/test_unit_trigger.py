@@ -533,6 +533,34 @@ async def test_timer_trigger_next(hass):
     await Function.reaper_stop()
 
 
+@pytest.mark.asyncio
+async def test_timer_trigger_next_yearly_without_sun(hass, caplog):
+    """Test a yearly sunrise at a latitude where the sun doesn't rise on some dates."""
+    hass.config.latitude = 80
+    hass.config.longitude = -122
+    hass.config.elevation = 0
+    hass.config.time_zone = "America/Los_Angeles"
+
+    Function.init(hass)
+    TrigTime.init(hass)
+
+    now = dt(2026, 6, 1, 0, 0, 0, 0)
+    assert await TrigTime.timer_trigger_next(["once(6/21 sunrise)"], now, now) == (None, None)
+    assert "'6/21 sunrise' has no time in the next years" in caplog.text
+
+    # it doesn't stop the other times, and dates with a sunrise still work
+    t_next, _ = await TrigTime.timer_trigger_next(["once(6/21 sunrise)", "once(7/1)"], now, now)
+    assert t_next == dt(2026, 7, 1, 0, 0, 0, 0)
+    t_next, _ = await TrigTime.timer_trigger_next(["once(10/1 sunrise)"], now, now)
+    assert t_next.date() == dt(2026, 10, 1).date()
+
+    with pytest.raises(ValueError):
+        await TrigTime.timer_trigger_next(["once(2/30)"], now, now)
+    await Function.waiter_sync()
+    await Function.waiter_stop()
+    await Function.reaper_stop()
+
+
 timerTriggerNextTestsMonthRollover = [
     [
         # 1pm every day

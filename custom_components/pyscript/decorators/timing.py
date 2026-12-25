@@ -26,7 +26,7 @@ from .base import AutoKwargsDecorator
 _LOGGER = logging.getLogger(__name__)
 
 # a date that omits the year, at the start of a datetime, eg: "12/24 18:00"
-YEARLESS_DATE_RE = re.compile(r"\d+[-/]\d+(?![-/\d])")
+YEARLESS_DATE_RE = re.compile(r"(\d+)[-/](\d+)(?![-/\d])")
 
 
 def dt_now():
@@ -102,7 +102,9 @@ class TrigTime:
                 cls.dow2int[name[0:3]] = idx
 
     @classmethod
-    async def parse_date_time(cls, date_time_str, day_offset, now, startup_time):
+    async def parse_date_time(
+        cls, date_time_str, day_offset, now, startup_time, *, missing_sun_raises=False
+    ):
         """Parse a date time string, returning datetime."""
         year = now.year
         month = now.month
@@ -170,6 +172,8 @@ class TrigTime:
             event = SUN_EVENT_SUNRISE if dt_str.startswith(SUN_EVENT_SUNRISE) else SUN_EVENT_SUNSET
             time_sun = sun.get_astral_event_date(cls.hass, event, dt.date(year, month, day))
             if time_sun is None:
+                if missing_sun_raises:
+                    raise ValueError(f"no {event} on {year}/{month}/{day} at this latitude")
                 _LOGGER.warning("'%s' not defined at this latitude", dt_str)
                 # return something in the past so it is ignored
                 return now - dt.timedelta(days=100), fixed_date
@@ -252,23 +256,24 @@ class TrigTime:
 
     @classmethod
     async def next_yearly(cls, date_time_str, now, startup_time):
-        """Return the next time of a datetime that omits the year."""
-        this_t = None
+        """Return the next time of a datetime that omits the year, or None if there is none."""
+        # Raises ValueError for a date that no year has, eg: 2/30
+        dt.datetime(2000, *map(int, YEARLESS_DATE_RE.match(date_time_str).groups()))
+
         # Start with last year, since an offset can move its date into this year. Eight years
         # is the longest time between two Feb 29.
         for year in range(now.year - 1, now.year + 9):
             try:
                 this_t, _ = await cls.parse_date_time(
-                    date_time_str, 0, dt.datetime(year, 1, 1), startup_time
+                    date_time_str, 0, dt.datetime(year, 1, 1), startup_time, missing_sun_raises=True
                 )
             except ValueError:
-                # Feb 29 in a year that doesn't have it
+                # a year without that Feb 29, or without a sunrise or sunset on that date
                 continue
             if now < this_t or now == this_t == startup_time:
-                break
-        if this_t is None:
-            raise ValueError(f"invalid date in '{date_time_str}'")
-        return this_t
+                return this_t
+        _LOGGER.warning("'%s' has no time in the next years", date_time_str)
+        return None
 
     @classmethod
     async def timer_trigger_next(cls, time_spec, now, startup_time):
@@ -325,6 +330,8 @@ class TrigTime:
                         # Try a day offset (won't make a difference if spec has full date)
                         #
                         this_t, _ = await cls.parse_date_time(date_time_str, day_offset, now, startup_time)
+                if this_t is None:
+                    continue
                 startup = now == this_t and now == startup_time
                 if (now < this_t or startup) and (next_time is None or this_t < next_time):
                     next_time_adj = next_time = this_t
