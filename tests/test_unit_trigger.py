@@ -229,7 +229,13 @@ timerTriggerNextTests = [
     [["once(13:00:0.09)"], [dt(2019, 9, 2, 13, 0, 0, 90000)]],
     [["once(9:00)"], [dt(2019, 9, 2, 9, 0, 0, 0)]],
     [["once(wed 9:00)"], [dt(2019, 9, 4, 9, 0, 0, 0)]],
-    [["once(2019/9/10 23:59:13)"], [dt(2019, 9, 10, 23, 59, 13, 0)]],
+    [["once(2019/9/10 23:59:13)"], [dt(2019, 9, 10, 23, 59, 13, 0), None]],
+    # without a year, once per year
+    [["once(9/10 8:00)"], [dt(2019, 9, 10, 8, 0, 0, 0), dt(2020, 9, 10, 8, 0, 0, 0)]],
+    [["once(1/1)"], [dt(2020, 1, 1, 0, 0, 0, 0), dt(2021, 1, 1, 0, 0, 0, 0)]],
+    [["once(1-1 - 1h)"], [dt(2019, 12, 31, 23, 0, 0, 0), dt(2020, 12, 31, 23, 0, 0, 0)]],
+    [["once(12/31 + 2d)"], [dt(2020, 1, 2, 0, 0, 0, 0), dt(2021, 1, 2, 0, 0, 0, 0)]],
+    [["once(2/29 12:00)"], [dt(2020, 2, 29, 12, 0, 0, 0), dt(2024, 2, 29, 12, 0, 0, 0)]],
     [["once(now)"], [dt(2019, 9, 1, 13, 0, 0, 100000), None]],
     [["once(now + 1min)"], [dt(2019, 9, 1, 13, 1, 0, 100000), None]],
     [["once(now + 1day)"], [dt(2019, 9, 2, 13, 0, 0, 100000), None]],
@@ -522,6 +528,34 @@ async def test_timer_trigger_next(hass):
             if t_next is None:
                 break
             now = t_next + timedelta(microseconds=1)
+    await Function.waiter_sync()
+    await Function.waiter_stop()
+    await Function.reaper_stop()
+
+
+@pytest.mark.asyncio
+async def test_timer_trigger_next_yearly_without_sun(hass, caplog):
+    """Test a yearly sunrise at a latitude where the sun doesn't rise on some dates."""
+    hass.config.latitude = 80
+    hass.config.longitude = -122
+    hass.config.elevation = 0
+    hass.config.time_zone = "America/Los_Angeles"
+
+    Function.init(hass)
+    TrigTime.init(hass)
+
+    now = dt(2026, 6, 1, 0, 0, 0, 0)
+    assert await TrigTime.timer_trigger_next(["once(6/21 sunrise)"], now, now) == (None, None)
+    assert "'6/21 sunrise' has no time in the next years" in caplog.text
+
+    # it doesn't stop the other times, and dates with a sunrise still work
+    t_next, _ = await TrigTime.timer_trigger_next(["once(6/21 sunrise)", "once(7/1)"], now, now)
+    assert t_next == dt(2026, 7, 1, 0, 0, 0, 0)
+    t_next, _ = await TrigTime.timer_trigger_next(["once(10/1 sunrise)"], now, now)
+    assert t_next.date() == dt(2026, 10, 1).date()
+
+    with pytest.raises(ValueError):
+        await TrigTime.timer_trigger_next(["once(2/30)"], now, now)
     await Function.waiter_sync()
     await Function.waiter_stop()
     await Function.reaper_stop()
