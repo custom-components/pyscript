@@ -210,7 +210,6 @@ class WaitUntilDecoratorManager(DecoratorManager):
             _LOGGER.debug("task.wait_until future already completed: %s", self._future.exception())
             # ignore another calls
             return
-        await self.stop()
         self._future.set_result(data)
 
     async def handle_exception(self, exc: Exception) -> None:
@@ -218,19 +217,18 @@ class WaitUntilDecoratorManager(DecoratorManager):
         if self._future.done():
             _LOGGER.debug("task.wait_until future already completed: %s", self._future.exception())
             return
-        await self.stop()
         self._future.set_exception(exc)
 
     async def wait_until(self) -> dict[str, Any]:
         """Wait for dispatch and normalize the return payload."""
         try:
-            data = await self._future
-        except asyncio.CancelledError:
-            # dispatch() and handle_exception() stop the decorators; a cancelled wait reaches
-            # neither, so stop them here unless a trigger fired just before the cancel
+            # wait() doesn't cancel the future: stop() can still dispatch "shutdown" to it
+            await asyncio.wait({self._future})
+        finally:
+            # stopped here, once all the triggers have started: one can fire while the others start
             if self.status is DecoratorManagerStatus.RUNNING:
                 await self.stop()
-            raise
+        data = self._future.result()
         if data.trigger == self.timeout_decorator:
             ret = {"trigger_type": "timeout"}
         else:
