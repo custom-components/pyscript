@@ -1869,7 +1869,7 @@ Task waiting
 ``task.wait_until(**kwargs)``
   allows functions to wait for events, using identical syntax to the decorators. This can be
   helpful if at some point during execution of some logic you want to wait for some additional
-  triggers.
+  triggers. It returns as soon as one of the triggers occurs, or after ``timeout``.
 
 It takes the following keyword arguments (all are optional):
 
@@ -1889,6 +1889,7 @@ It takes the following keyword arguments (all are optional):
 - ``webhook_methods={"POST", "PUT"}`` is used with ``webhook_trigger`` to specify allowed webhook
   request methods.
 - ``timeout=None`` an overall timeout in seconds, which can be floating point.
+  ``timeout=0`` returns without waiting, after the initial check of ``state_trigger``.
 - ``state_check_now=True`` if set, ``task.wait_until()`` checks any ``state_trigger``
   immediately to see if it is already ``True``, and will return immediately if so. If
   ``state_check_now=False``, ``task.wait_until()`` waits until a state variable change occurs,
@@ -1922,9 +1923,8 @@ passed into the function when the corresponding decorator trigger occurs. There 
 
 - ``"state"``, ``"time"`` or ``"event"`` when each of those triggers occur.
 - ``"timeout"`` if there is a timeout after ``timeout`` seconds (the ``dict`` has no other values)
-- ``"none"`` if you specify only ``time_trigger`` and no ``timeout``, and there is no future next
-  time that satisfies the trigger condition (e.g., a ``range`` or ``once`` is now in the past).
-  Otherwise, ``task.wait_until()`` would never return.
+- ``"none"`` if ``time_trigger`` has no future next time that satisfies the trigger condition
+  (e.g., a ``range`` or ``once`` is now in the past), even with other triggers or a ``timeout``.
 
 In the special case that ``state_check_now=True`` and ``task.wait_until()`` returns immediately, the
 other return variables that capture the variable name and value that just caused the trigger are not

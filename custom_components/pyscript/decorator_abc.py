@@ -202,7 +202,8 @@ class DecoratorManager(ABC):
             try:
                 await self.await_at(decorator, decorator.start())
                 started.append(decorator)
-            except Exception:
+            except BaseException:
+                # a cancelled task.wait_until() too
                 for started_dec in started:
                     await self._stop_decorator(started_dec)
                 self.startup_time = None
