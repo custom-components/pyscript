@@ -381,3 +381,35 @@ async def test_reload_one_context_starts_all_it_loads(hass, tmp_path):
         (folder / "modules" / "extra.py").write_text(service.format("extra", "4"))
         (folder / "hello.py").write_text("import extra")
         assert await reload_and_call("file.hello", "extra") == [4]
+
+
+@pytest.mark.asyncio
+async def test_reload_changed_module(pyscript):
+    """Reload runs a script again only when it, or a module that it imports, has changed."""
+    pyscript.add_file("modules/config.py", "VALUE = 1")
+    await pyscript.start("""
+import config
+
+pyscript.done = config.VALUE
+
+@event_trigger("test_event")
+def on_event(num):
+    pyscript.done = f"event {num}, value {config.VALUE}"
+""")
+    await pyscript.wait_done(1)
+
+    pyscript.add_file("modules/config.py", "VALUE = 2")
+    await pyscript.reload()
+    await pyscript.wait_done(2)
+
+    pyscript.hass.bus.async_fire("test_event", {"num": 1})
+    await pyscript.wait_done("event 1, value 2")
+
+    # nothing has changed: the script doesn't run again, and its trigger keeps running
+    await pyscript.reload()
+    assert pyscript.done.empty()
+    pyscript.hass.bus.async_fire("test_event", {"num": 2})
+    await pyscript.wait_done("event 2, value 2")
+
+    await pyscript.reload("file.hello")
+    await pyscript.wait_done(2)

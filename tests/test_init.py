@@ -101,8 +101,7 @@ async def test_windows_paths_create_portable_context_names(pyscript, monkeypatch
         return original(ntpath.join(r"C:\config\pyscript", relative), r"C:\config\pyscript", ntpath)
 
     monkeypatch.setattr(pyscript_component, "_relative_script_path", windows_relative)
-    pyscript.yaml_config = {DOMAIN: {"apps": {"foo": {}}}}
-    pyscript.config = pyscript.yaml_config
+    pyscript.config = {DOMAIN: {"apps": {"foo": {}}}}
     pyscript.add_files(
         {
             "hello.py": "x = 1",
