@@ -3,6 +3,7 @@
 from ast import literal_eval
 import asyncio
 from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import datetime
 import glob
 import re
@@ -39,11 +40,12 @@ class PyscriptFixture:
     Attributes:
         files: Full path -> source content. Multiple entries enable
             pattern-based glob mocking for apps/modules/scripts layouts.
-            Use `add_file` / `add_files` to populate.
+            Use `add_file` / `add_files` to populate, and after `start()` to
+            change files before `reload()`.
         config: Config passed to `async_setup_component` (defaults to
             `{DOMAIN: {}}`).
-        yaml_config: Value returned by mocked `load_yaml_config_file`
-            (defaults to `{}`).
+        yaml_config: Value returned by mocked `load_yaml_config_file`, which
+            pyscript reads on reload (defaults to `config`).
         now: A single datetime, or a list of datetimes returned successively
             as pyscript reads `dt_now`.
         done, done2: Queues fed by `pyscript.done` / `pyscript.done2` state
@@ -57,7 +59,7 @@ class PyscriptFixture:
     DEFAULT_NOW = datetime(2020, 7, 1, 11, 59, 59, 999999)
 
     def __init__(self, hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch | None = None) -> None:
-        """Initialize with defaults; mutate attributes before calling `start()`."""
+        """Initialize with defaults; mutate attributes before calling `start()` or `reload()`."""
         self.hass = hass
         self.monkeypatch = monkeypatch
         self.files: dict[str, str] = {}
@@ -108,35 +110,13 @@ class PyscriptFixture:
         self.hass.bus.async_listen(EVENT_STATE_CHANGED, state_changed)
 
         config = self.config if self.config is not None else {DOMAIN: {}}
-        yaml_config = self.yaml_config if self.yaml_config is not None else {}
-        files_map = self.files
         now = self.now
         first_value = now[0] if isinstance(now, list) else now
-
-        mock_open = MockOpen()
-        for path, content in files_map.items():
-            mock_open[path].read_data = content
-
-        def isfile_side_effect(arg):
-            return arg in files_map
-
-        def glob_side_effect(path, recursive=False, root_dir=None, dir_fd=None, include_hidden=False):
-            path_re = re.compile(glob.translate(path, recursive=recursive, include_hidden=include_hidden))
-            return [this_path for this_path in files_map if path_re.match(this_path)]
-
         with (
-            patch("custom_components.pyscript.os_path_isdir", return_value=True),
-            patch("custom_components.pyscript.glob.iglob") as mock_glob,
-            patch("custom_components.pyscript.source.open", mock_open),
+            self._patched_files(),
             patch("custom_components.pyscript.decorator_abc.dt_now", return_value=first_value),
-            patch("homeassistant.config.load_yaml_config_file", return_value=yaml_config),
             patch("custom_components.pyscript.watchdog_start", return_value=None),
-            patch("custom_components.pyscript.source.os.path.getmtime", return_value=1000),
-            patch("custom_components.pyscript.install_requirements", return_value=None),
-            patch("custom_components.pyscript.global_ctx.os_path_isfile") as mock_isfile,
         ):
-            mock_isfile.side_effect = isfile_side_effect
-            mock_glob.side_effect = glob_side_effect
             assert await async_setup_component(self.hass, "pyscript", config)
 
         def return_next_time():
@@ -148,6 +128,46 @@ class PyscriptFixture:
 
         self.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
         await self.hass.async_block_till_done()
+
+    async def reload(self, global_ctx: str | None = None) -> None:
+        """
+        Call the pyscript.reload service, after changing `files` with `add_file` / `add_files`.
+
+        Without `global_ctx` it reloads what changed, as the service does; "*" reloads everything.
+        A script that sets `pyscript.done` to the value it already has doesn't feed the queue again,
+        so to check that a script didn't run again, change `pyscript.done` before the reload and
+        assert `done.empty()` after it.
+        """
+        data = {} if global_ctx is None else {"global_ctx": global_ctx}
+        with self._patched_files():
+            await self.hass.services.async_call(DOMAIN, "reload", data, blocking=True)
+            await self.hass.async_block_till_done()
+
+    @contextmanager
+    def _patched_files(self) -> Generator[None]:
+        """Show pyscript `files` and `yaml_config` instead of the real ones while it loads."""
+        files_map = self.files
+        mock_open = MockOpen()
+        for path, content in files_map.items():
+            mock_open[path].read_data = content
+
+        def glob_side_effect(path, recursive=False, root_dir=None, dir_fd=None, include_hidden=False):
+            path_re = re.compile(glob.translate(path, recursive=recursive, include_hidden=include_hidden))
+            return [this_path for this_path in files_map if path_re.match(this_path)]
+
+        yaml_config = self.yaml_config if self.yaml_config is not None else self.config or {}
+        with (
+            patch("custom_components.pyscript.os_path_isdir", return_value=True),
+            patch("custom_components.pyscript.glob.iglob", side_effect=glob_side_effect),
+            patch("custom_components.pyscript.source.open", mock_open),
+            patch("homeassistant.config.load_yaml_config_file", return_value=yaml_config),
+            patch("custom_components.pyscript.source.os.path.getmtime", return_value=1000),
+            patch("custom_components.pyscript.install_requirements", return_value=None),
+            patch(
+                "custom_components.pyscript.global_ctx.os_path_isfile", side_effect=files_map.__contains__
+            ),
+        ):
+            yield
 
     async def wait_done(self, expected: Any = _UNSET, *, timeout: float = 4) -> Any:
         """
