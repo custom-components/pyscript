@@ -42,10 +42,8 @@ class PyscriptFixture:
             pattern-based glob mocking for apps/modules/scripts layouts.
             Use `add_file` / `add_files` to populate, and after `start()` to
             change files before `reload()`.
-        config: Config passed to `async_setup_component` (defaults to
-            `{DOMAIN: {}}`).
-        yaml_config: Value returned by mocked `load_yaml_config_file`, which
-            pyscript reads on reload (defaults to `config`).
+        config: The Home Assistant config, `{DOMAIN: {...}}`. pyscript gets it on
+            `start()`, and reads it again on `reload()`.
         now: A single datetime, or a list of datetimes returned successively
             as pyscript reads `dt_now`.
         done, done2: Queues fed by `pyscript.done` / `pyscript.done2` state
@@ -63,8 +61,7 @@ class PyscriptFixture:
         self.hass = hass
         self.monkeypatch = monkeypatch
         self.files: dict[str, str] = {}
-        self.config: dict[str, Any] | None = None
-        self.yaml_config: dict[str, Any] | None = None
+        self.config: dict[str, Any] = {DOMAIN: {}}
         self.now: datetime | list[datetime] = self.DEFAULT_NOW
         self.done: asyncio.Queue = asyncio.Queue()
         self.done2: asyncio.Queue = asyncio.Queue()
@@ -109,7 +106,6 @@ class PyscriptFixture:
 
         self.hass.bus.async_listen(EVENT_STATE_CHANGED, state_changed)
 
-        config = self.config if self.config is not None else {DOMAIN: {}}
         now = self.now
         first_value = now[0] if isinstance(now, list) else now
         with (
@@ -117,7 +113,7 @@ class PyscriptFixture:
             patch("custom_components.pyscript.decorator_abc.dt_now", return_value=first_value),
             patch("custom_components.pyscript.watchdog_start", return_value=None),
         ):
-            assert await async_setup_component(self.hass, "pyscript", config)
+            assert await async_setup_component(self.hass, "pyscript", self.config)
 
         def return_next_time():
             if isinstance(now, list):
@@ -145,7 +141,7 @@ class PyscriptFixture:
 
     @contextmanager
     def _patched_files(self) -> Generator[None]:
-        """Show pyscript `files` and `yaml_config` instead of the real ones while it loads."""
+        """Show pyscript `files` and `config` instead of the real ones while it loads."""
         files_map = self.files
         mock_open = MockOpen()
         for path, content in files_map.items():
@@ -155,12 +151,11 @@ class PyscriptFixture:
             path_re = re.compile(glob.translate(path, recursive=recursive, include_hidden=include_hidden))
             return [this_path for this_path in files_map if path_re.match(this_path)]
 
-        yaml_config = self.yaml_config if self.yaml_config is not None else self.config or {}
         with (
             patch("custom_components.pyscript.os_path_isdir", return_value=True),
             patch("custom_components.pyscript.glob.iglob", side_effect=glob_side_effect),
             patch("custom_components.pyscript.source.open", mock_open),
-            patch("homeassistant.config.load_yaml_config_file", return_value=yaml_config),
+            patch("homeassistant.config.load_yaml_config_file", return_value=self.config),
             patch("custom_components.pyscript.source.os.path.getmtime", return_value=1000),
             patch("custom_components.pyscript.install_requirements", return_value=None),
             patch(

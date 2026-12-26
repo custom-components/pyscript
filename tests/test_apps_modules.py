@@ -648,7 +648,6 @@ async def test_from_package_import_uses_the_same_package(pyscript):
     """A submodule is looked up only in the package that was found first."""
     apps = {"main": {}}
     pyscript.config = {DOMAIN: {"apps": apps}}
-    pyscript.yaml_config = {DOMAIN: {"apps": apps}}
     pyscript.add_files(
         {
             "apps/pkg/__init__.py": "",
@@ -684,7 +683,6 @@ async def test_from_package_import_does_not_use_old_rules(pyscript, caplog):
     """The old rules for relative imports don't apply to a submodule imported from its package."""
     apps = {"myapp": {}}
     pyscript.config = {DOMAIN: {"apps": apps}}
-    pyscript.yaml_config = {DOMAIN: {"apps": apps}}
     pyscript.add_files(
         {
             "apps/myapp/__init__.py": """
@@ -841,7 +839,6 @@ async def test_relative_import_in_module_imported_by_name(pyscript, caplog):
     """A module of a package that is imported by its full name can use relative imports."""
     apps = {"myapp": {}}
     pyscript.config = {DOMAIN: {"apps": apps}}
-    pyscript.yaml_config = {DOMAIN: {"apps": apps}}
     pyscript.add_files(
         {
             "modules/pkg/__init__.py": "",
