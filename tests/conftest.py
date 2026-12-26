@@ -98,6 +98,15 @@ class PyscriptFixture:
 
             self.monkeypatch.setattr(AstEval, "log_exception", capturing_log_exception)
 
+        async def state_changed(event):
+            entity_id = event.data["entity_id"]
+            if entity_id == "pyscript.done":
+                await self.done.put(event.data["new_state"].state)
+            elif entity_id == "pyscript.done2":
+                await self.done2.put(event.data["new_state"].state)
+
+        self.hass.bus.async_listen(EVENT_STATE_CHANGED, state_changed)
+
         config = self.config if self.config is not None else {DOMAIN: {}}
         yaml_config = self.yaml_config if self.yaml_config is not None else {}
         files_map = self.files
@@ -136,15 +145,6 @@ class PyscriptFixture:
             return now
 
         decorator_abc.__dict__["dt_now"] = return_next_time
-
-        async def state_changed(event):
-            entity_id = event.data["entity_id"]
-            if entity_id == "pyscript.done":
-                await self.done.put(event.data["new_state"].state)
-            elif entity_id == "pyscript.done2":
-                await self.done2.put(event.data["new_state"].state)
-
-        self.hass.bus.async_listen(EVENT_STATE_CHANGED, state_changed)
 
         self.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
         await self.hass.async_block_till_done()
