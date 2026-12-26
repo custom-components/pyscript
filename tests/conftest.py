@@ -116,6 +116,7 @@ class PyscriptFixture:
             assert await async_setup_component(self.hass, "pyscript", self.config)
 
         def return_next_time():
+            now = self.now
             if isinstance(now, list):
                 return now.pop(0) if len(now) > 1 else now[0]
             return now
@@ -131,8 +132,8 @@ class PyscriptFixture:
 
         Without `global_ctx` it reloads what changed, as the service does; "*" reloads everything.
         A script that sets `pyscript.done` to the value it already has doesn't feed the queue again,
-        so to check that a script didn't run again, change `pyscript.done` before the reload and
-        assert `done.empty()` after it.
+        so to check that a script didn't run again, change `pyscript.done` and wait for that value
+        with `wait_done()` before the reload, and assert `done.empty()` after it.
         """
         data = {} if global_ctx is None else {"global_ctx": global_ctx}
         with self._patched_files():
