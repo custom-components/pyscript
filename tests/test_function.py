@@ -942,7 +942,6 @@ def func1():
 async def test_state_trigger_method_calls(pyscript, watch):
     """Methods called on state variables, attributes and globals, and functions, work in the expressions."""
     pyscript.config = {DOMAIN: {"apps": {"app1": {"limit": 5}}}}
-    pyscript.yaml_config = {DOMAIN: {"apps": {"app1": {"limit": 5}}}}
     pyscript.hass.states.async_set("pyscript.var1", "off", {"attr1": 1})
     pyscript.hass.states.async_set("pyscript.mode", "AWAY", {"label": "Away", "modes": ["heat", "cool"]})
     pyscript.hass.states.async_set("pyscript.num", "1.5")
