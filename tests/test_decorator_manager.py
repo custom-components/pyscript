@@ -690,6 +690,119 @@ async def test_wait_until_accepts_decorator_kwargs(hass):
 
 
 @pytest.mark.asyncio
+async def test_wait_until_accepts_legacy_prefixed_kwargs(hass):
+    """task.wait_until accepts the legacy prefixed keyword aliases."""
+    DecoratorManager.hass = hass
+    set_registry_decorators(
+        {
+            "webhook_trigger": LegacyWebhookTrigger,
+            "mqtt_trigger": LegacyMQTTTrigger,
+        }
+    )
+    captured = {}
+    original_validate = WaitUntilDecoratorManager.validate
+
+    async def record_validate(self):
+        await original_validate(self)
+        for dec in self.get_decorators(WaitUntilDecorator):
+            captured[dec.name] = dict(dec.kwargs)
+
+    async def noop_start(self):
+        return None
+
+    async def noop_wait(self):
+        return {}
+
+    with (
+        patch.object(WaitUntilDecoratorManager, "validate", record_validate),
+        patch.object(WaitUntilDecoratorManager, "start", noop_start),
+        patch.object(WaitUntilDecoratorManager, "wait_until", noop_wait),
+    ):
+        await DecoratorRegistry.wait_until(
+            DummyAstCtx(),
+            webhook_trigger="wu_hook",
+            webhook_local_only=False,
+            webhook_methods=["GET"],
+            mqtt_trigger="topic",
+            mqtt_trigger_encoding="latin-1",
+        )
+
+    assert captured["webhook_trigger"] == {"local_only": False, "methods": ["GET"]}
+    assert captured["mqtt_trigger"] == {"encoding": "latin-1"}
+
+
+@pytest.mark.asyncio
+async def test_wait_until_rejects_both_spellings(hass):
+    """Giving both a keyword and its legacy alias is an error."""
+    DecoratorManager.hass = hass
+    set_registry_decorators({"webhook_trigger": LegacyWebhookTrigger})
+
+    with pytest.raises(TypeError, match="multiple values"):
+        await DecoratorRegistry.wait_until(
+            DummyAstCtx(),
+            webhook_trigger="wu_hook",
+            webhook_local_only=False,
+            local_only=True,
+        )
+
+
+@pytest.mark.asyncio
+async def test_wait_until_positional_webhook_args(hass):
+    """The positional form reaches local_only and methods."""
+    class PermissiveTrigger(WaitUntilDecorator):
+        """Trigger stub that accepts any positional argument."""
+
+        args_schema = vol.Schema([object])
+        kwargs_schema = vol.Schema({}, extra=vol.ALLOW_EXTRA)
+
+    DecoratorManager.hass = hass
+    set_registry_decorators(
+        {
+            "state_trigger": type("StateTrigger", (PermissiveTrigger,), {"name": "state_trigger"}),
+            "state_check_now": type(
+                "StateCheckNow", (PermissiveTrigger,), {"name": "state_check_now"}
+            ),
+            "time_trigger": type("TimeTrigger", (PermissiveTrigger,), {"name": "time_trigger"}),
+            "event_trigger": type("EventTrigger", (PermissiveTrigger,), {"name": "event_trigger"}),
+            "mqtt_trigger": LegacyMQTTTrigger,
+            "webhook_trigger": LegacyWebhookTrigger,
+        }
+    )
+    captured = {}
+
+    async def record_validate(self):
+        for dec in self.get_decorators(WaitUntilDecorator):
+            captured[dec.name] = dict(dec.raw_kwargs)
+
+    async def noop_start(self):
+        return None
+
+    async def noop_wait(self):
+        return {}
+
+    with (
+        patch.object(WaitUntilDecoratorManager, "validate", record_validate),
+        patch.object(WaitUntilDecoratorManager, "start", noop_start),
+        patch.object(WaitUntilDecoratorManager, "wait_until", noop_wait),
+    ):
+        await DecoratorRegistry.wait_until(
+            DummyAstCtx(),
+            "input_boolean.x",
+            False,
+            False,
+            "my_event",
+            "topic",
+            "latin-1",
+            "wu_hook",
+            False,
+            ["GET"],
+        )
+
+    assert captured["webhook_trigger"] == {"local_only": False, "methods": ["GET"]}
+    assert captured["mqtt_trigger"] == {"encoding": "latin-1"}
+
+
+@pytest.mark.asyncio
 async def test_wait_until_ignores_dispatch_after_completion(hass):
     """Repeated dispatches after completion should be ignored."""
     DecoratorManager.hass = hass
