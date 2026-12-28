@@ -749,6 +749,7 @@ async def test_wait_until_rejects_both_spellings(hass):
 @pytest.mark.asyncio
 async def test_wait_until_positional_webhook_args(hass):
     """The positional form reaches local_only and methods."""
+
     class PermissiveTrigger(WaitUntilDecorator):
         """Trigger stub that accepts any positional argument."""
 
@@ -759,9 +760,7 @@ async def test_wait_until_positional_webhook_args(hass):
     set_registry_decorators(
         {
             "state_trigger": type("StateTrigger", (PermissiveTrigger,), {"name": "state_trigger"}),
-            "state_check_now": type(
-                "StateCheckNow", (PermissiveTrigger,), {"name": "state_check_now"}
-            ),
+            "state_check_now": type("StateCheckNow", (PermissiveTrigger,), {"name": "state_check_now"}),
             "time_trigger": type("TimeTrigger", (PermissiveTrigger,), {"name": "time_trigger"}),
             "event_trigger": type("EventTrigger", (PermissiveTrigger,), {"name": "event_trigger"}),
             "mqtt_trigger": LegacyMQTTTrigger,
