@@ -572,7 +572,7 @@ class task:
         time_trigger: str | list[str] | None = None,
         event_trigger: str | list[str] | None = None,
         mqtt_trigger: str | list[str] | None = None,
-        encoding: str | None = None,
+        encoding: str = "utf-8",
         webhook_trigger: str | list[str] | None = None,
         local_only: bool = True,
         methods: list[WebhookMethod] = ["POST", "PUT"],
@@ -588,7 +588,7 @@ class task:
             time_trigger: Time specifications matching ``@time_trigger`` semantics.
             event_trigger: Event types or filters matching ``@event_trigger`` semantics.
             mqtt_trigger: MQTT topics or filters matching ``@mqtt_trigger`` semantics.
-            encoding: Character encoding for MQTT payload decoding; defaults to ``"utf-8"`` when omitted.
+            encoding: Character encoding for MQTT payload decoding.
             webhook_trigger: Webhook ids matching ``@webhook_trigger`` semantics.
             local_only: Limit webhooks to local network clients when ``True``.
             methods: Allowed HTTP methods for webhook triggers.

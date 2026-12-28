@@ -1915,6 +1915,10 @@ It takes the following keyword arguments (all are optional):
   If ``state_check_now`` is also set, ``task.wait_until()`` will still return immediately if the
   expression is initially ``True``.
 
+The older keyword names ``webhook_local_only``, ``webhook_methods`` and
+``mqtt_trigger_encoding`` are still accepted as aliases, so scripts written for previous releases
+keep working.
+
 When a trigger occurs, the return value is a ``dict`` containing the same keyword values that are
 passed into the function when the corresponding decorator trigger occurs. There will always be a key
 ``trigger_type`` that will be set to:
