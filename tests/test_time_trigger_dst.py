@@ -46,7 +46,7 @@ async def run_time_trigger(
         timing, "asyncio", SimpleNamespace(sleep=clock.sleep, CancelledError=asyncio.CancelledError)
     )
 
-    decorator = TimeTriggerDecorator([spec], {})
+    decorator = TimeTriggerDecorator(None)  # type: ignore[arg-type]  # not validated, so no spec
     decorator.timespec = [spec]
     decorator.dm = SimpleNamespace(  # type: ignore[assignment]  # a stand-in for the manager
         name="dst_test",

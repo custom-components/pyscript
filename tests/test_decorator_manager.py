@@ -27,6 +27,7 @@ from custom_components.pyscript.decorator_abc import (
     Decorator,
     DecoratorManager,
     DecoratorManagerStatus,
+    DecoratorSpec,
     DispatchData,
     TriggerDecorator,
     TriggerHandlerDecorator,
@@ -100,6 +101,13 @@ class DummyAstCtx:
     def log_exception(self, exc: Exception) -> None:
         """Record exceptions passed to the AST context."""
         self.logged_exceptions.append(exc)
+
+
+def make_decorator[DT: Decorator](dec_class: type[DT], *args: Any, ast_ctx: Any = None, **kwargs: Any) -> DT:
+    """Return a decorator as if a script had @dec_class(*args, **kwargs)."""
+    ast_ctx = ast_ctx or DummyAstCtx()
+    node = ast.parse("decorator()", mode="eval").body
+    return dec_class(DecoratorSpec.from_ast(ast_ctx, dec_class, list(args), kwargs, node=node))
 
 
 class DummyManager(DecoratorManager):
@@ -240,7 +248,7 @@ def make_recording_decorator(
     stop_exc: Exception | None = None,
 ) -> RecordingDecorator:
     """Create a RecordingDecorator without overriding Decorator.__init__."""
-    decorator = RecordingDecorator([], {})
+    decorator = make_decorator(RecordingDecorator)
     decorator.label = label
     decorator.events = events
     decorator.validate_exc = validate_exc
@@ -251,21 +259,21 @@ def make_recording_decorator(
 
 def make_cancel_call_handler() -> CancelCallHandler:
     """Create a canceling call handler."""
-    handler = CancelCallHandler([], {})
+    handler = make_decorator(CancelCallHandler)
     handler.seen = []
     return handler
 
 
 def make_recording_result_handler() -> RecordingResultHandler:
     """Create a recording result handler."""
-    handler = RecordingResultHandler([], {})
+    handler = make_decorator(RecordingResultHandler)
     handler.results = []
     return handler
 
 
 def make_full_recording_result_handler() -> FullRecordingResultHandler:
     """Create a full recording result handler."""
-    handler = FullRecordingResultHandler([], {})
+    handler = make_decorator(FullRecordingResultHandler)
     handler.results = []
     handler.exceptions = []
     handler.canceled_calls = 0
@@ -274,7 +282,7 @@ def make_full_recording_result_handler() -> FullRecordingResultHandler:
 
 def make_cancel_dispatch_handler() -> CancelDispatchHandler:
     """Create a dispatch-canceling trigger handler."""
-    handler = CancelDispatchHandler([], {})
+    handler = make_decorator(CancelDispatchHandler)
     handler.seen = []
     return handler
 
@@ -531,7 +539,7 @@ async def test_decorator_manager_start_rolls_back_started_decorators():
 async def test_auto_kwargs_decorator_validate_sets_only_annotated_attrs():
     """AutoKwargsDecorator should materialize only annotated kwargs."""
     dm = DummyManager(DummyAstCtx())
-    decorator = AutoKwargsTestDecorator([], {"enabled": True, "ignored": "x"})
+    decorator = make_decorator(AutoKwargsTestDecorator, enabled=True, ignored="x")
     dm.add(decorator)
     await decorator.validate()
 
@@ -544,7 +552,7 @@ async def test_auto_kwargs_decorator_validate_sets_only_annotated_attrs():
 async def test_expression_decorator_requires_expression_before_eval():
     """ExpressionDecorator should raise if no expression was created."""
     dm = DummyManager(DummyAstCtx())
-    decorator = ExpressionTestDecorator([], {})
+    decorator = make_decorator(ExpressionTestDecorator)
     dm.add(decorator)
 
     with pytest.raises(AttributeError, match="has no expression defined"):
@@ -556,7 +564,7 @@ async def test_expression_decorator_logs_eval_exceptions_via_manager():
     """ExpressionDecorator should route eval exceptions through the manager."""
     ast_ctx = DummyAstCtx()
     dm = DummyManager(ast_ctx)
-    decorator = ExpressionTestDecorator([], {})
+    decorator = make_decorator(ExpressionTestDecorator)
     dm.add(decorator)
     set_decorator_ast_expression(decorator, FailingExpression())
 
@@ -570,8 +578,7 @@ def test_expression_decorator_create_expression_uses_origin_context():
     FakeAstEvalForExpression.instances = []
     dm = DummyManager(DummyAstCtx())
     origin_ctx = DummyAstCtx()
-    decorator = ExpressionTestDecorator([], {})
-    decorator.set_origin(origin_ctx)
+    decorator = make_decorator(ExpressionTestDecorator, ast_ctx=origin_ctx)
     dm.add(decorator)
 
     with (
@@ -592,7 +599,7 @@ def test_expression_decorator_create_expression_formats_function_manager_name():
     """create_expression() should use @name() form for function decorator managers."""
     FakeAstEvalForExpression.instances = []
     manager = FunctionDecoratorManager(DummyAstCtx(), DummyEvalFuncVar())
-    decorator = ExpressionTestDecorator([], {})
+    decorator = make_decorator(ExpressionTestDecorator, ast_ctx=manager.ast_ctx)
     manager.add(decorator)
 
     with (
@@ -773,7 +780,7 @@ async def test_wait_until_positional_webhook_args(hass):
 
     async def record_validate(self):
         for dec in self.get_decorators(WaitUntilDecorator):
-            captured[dec.name] = dict(dec.raw_kwargs)
+            captured[dec.name] = dict(dec.spec.kwargs)
 
     async def noop_start(self):
         return None
@@ -1085,7 +1092,7 @@ async def test_function_decorator_manager_result_handler_failure_does_not_block_
         async def handle_call_result(self, data: DispatchData, result: object) -> None:
             raise handler_bug
 
-    broken = _BrokenHandler([], {})
+    broken = make_decorator(_BrokenHandler)
     sibling = make_full_recording_result_handler()
     call_ast_ctx = DummyCallAstCtx(result="ok")
     manager.add(broken)
@@ -1435,7 +1442,7 @@ class ResultTrigger(TriggerDecorator, RequestResponseDecorator):
 @pytest.mark.asyncio
 async def test_request_response_decorator_responds_only_to_own_pending_requests(hass):
     """respond() answers only this decorator's requests, and only while the caller is still waiting."""
-    own, other = ResultTrigger([], {}), ResultTrigger([], {})
+    own, other = make_decorator(ResultTrigger), make_decorator(ResultTrigger)
 
     def make_call(trigger: RequestResponseDecorator) -> tuple[DispatchData, asyncio.Future]:
         future = hass.loop.create_future()
