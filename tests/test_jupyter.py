@@ -696,3 +696,17 @@ async def test_jupyter_kernel_bind_error_logged(caplog):
 
     assert "unable to find an available port from 50321 to 52368 on 192.0.2.1" in caplog.text
     assert "Cannot assign requested address" in caplog.text
+
+
+async def test_log_after_set_global_ctx(pyscript, caplog):
+    """log.* writes to the new context's logger after pyscript.set_global_ctx(), also if used before."""
+    await pyscript.start("")
+    ctx = jupyter_ast("jupyter_0")
+    await ctx.execute_cell("log.warning('one')")
+    await ctx.execute_cell("pyscript.set_global_ctx('file.hello')")
+    await ctx.execute_cell("log.warning('two')")
+    loggers = {rec.message: rec.name for rec in caplog.records if rec.message in ("one", "two")}
+    assert loggers == {
+        "one": "custom_components.pyscript.jupyter_0",
+        "two": "custom_components.pyscript.file.hello",
+    }

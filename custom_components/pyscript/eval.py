@@ -2934,6 +2934,7 @@ class AstEval:
             self.global_sym_table = global_ctx.get_global_sym_table()
         if len(self.sym_table_stack) > 0:
             self.sym_table_stack[0] = self.global_sym_table
+        self.ast_funcs.clear()
 
     def get_global_ctx(self):
         """Return the global context."""

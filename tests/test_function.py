@@ -1888,9 +1888,13 @@ func()
 
 
 async def test_ast_function_in_decorator_expression(pyscript):
-    """A decorator's expression can call the functions that need its context."""
+    """A decorator's expression, and a function it calls, can use the functions that need its context."""
     await pyscript.start("""
-@event_trigger("test_event", "pyscript.get_global_ctx() == 'file.hello' and value == 1")
+def check(value):
+    log.info(f"checking {value}")
+    return value == 1
+
+@event_trigger("test_event", "pyscript.get_global_ctx() == 'file.hello' and check(value)")
 def func(value):
     pyscript.done = value
 """)
