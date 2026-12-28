@@ -357,7 +357,6 @@ class FunctionDecoratorManager(DecoratorManager):
             name=f"{self.eval_func.global_ctx_name}.{self.eval_func.name}",
         )
         action_ast_ctx.owner_global_ctx = self.owner_global_ctx
-        Function.install_ast_funcs(action_ast_ctx)
         data.call_ast_ctx = action_ast_ctx
 
         # Create new HASS Context with incoming as parent

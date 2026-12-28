@@ -272,7 +272,6 @@ def jupyter_ast(name: str) -> JupyterAstEval:
     """Create the interpreter of a Jupyter session, as jupyter_kernel_start does."""
     global_ctx = GlobalContext(name, global_sym_table={"__name__": name})
     ast_ctx = JupyterAstEval(global_ctx, Source(name, ""))
-    Function.install_ast_funcs(ast_ctx)
     return ast_ctx
 
 

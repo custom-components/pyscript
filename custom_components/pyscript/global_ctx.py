@@ -413,7 +413,6 @@ class GlobalContextMgr:
         # create new ast eval context and parse source file
         #
         ast_ctx = AstEval(global_ctx, file)
-        Function.install_ast_funcs(ast_ctx)
         global_ctx.file = file
         try:
             ast_ctx.parse()

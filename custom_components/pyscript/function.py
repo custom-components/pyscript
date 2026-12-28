@@ -372,12 +372,6 @@ class Function:
         cls.ast_functions.update(funcs)
 
     @classmethod
-    def install_ast_funcs(cls, ast_ctx):
-        """Install ast functions into the local symbol table."""
-        sym_table = {name: func(ast_ctx) for name, func in cls.ast_functions.items()}
-        ast_ctx.set_local_sym_table(sym_table)
-
-    @classmethod
     def get(cls, name):
         """Lookup a function locally and then as a service."""
         func = cls.functions.get(name, None)

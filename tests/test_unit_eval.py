@@ -2745,7 +2745,6 @@ def parse_code(parent: AstEval, code: str | list[str]) -> AstEval:
         ),
         name=parent.name,
     )
-    Function.install_ast_funcs(ast)
     ast.parse()
     return ast
 
@@ -2759,7 +2758,6 @@ def make_ast(source: str = "", *, global_ctx: GlobalContext | None = None) -> As
         assert not source
     assert global_ctx.file is not None
     ast = AstEval(global_ctx, global_ctx.file)
-    Function.install_ast_funcs(ast)
     ast.parse()
     return ast
 
@@ -2769,7 +2767,7 @@ async def run_one_test(test_data):
     source, expect = test_data
     try:
         ast = parse_code(make_ast(), source) if isinstance(source, list) else make_ast(source)
-        result = await ast.eval({"sym_local": 10}, merge_local=True)
+        result = await ast.eval({"sym_local": 10})
         assert result == expect
     except Exception as exc:
         assert False, f"Parsing {source} failed: {exc!s}"
