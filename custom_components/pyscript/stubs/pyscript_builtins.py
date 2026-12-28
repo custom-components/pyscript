@@ -105,7 +105,7 @@ def state_trigger(
     ...
 
 
-def state_active(str_expr: str) -> Callable[..., Any]:
+def state_active(str_expr: str, /) -> Callable[..., Any]:
     """Restrict trigger execution to state-based condition.
 
     Args:
@@ -114,11 +114,12 @@ def state_active(str_expr: str) -> Callable[..., Any]:
     ...
 
 
-def time_trigger(*time_spec: str | None, kwargs: dict | None = None) -> Callable[..., Any]:
+def time_trigger(*time_spec: str, kwargs: dict | None = None) -> Callable[..., Any]:
     """Schedule the function using time specifications.
 
     Args:
-        time_spec: Time expressions such as ``startup``, ``shutdown``, ``once()``, ``period()``, or ``cron()``.
+        time_spec: Time expressions such as ``startup``, ``shutdown``, ``once()``, ``period()``, or ``cron()``;
+            no arguments means ``startup``.
         kwargs: Optional trigger keywords merged into each invocation.
     """
     ...
@@ -135,12 +136,12 @@ def task_unique(name: str, kill_me: bool = False) -> Callable[..., Any]:
 
 
 def event_trigger(
-    *event_type: str, str_expr: str | None = None, kwargs: dict | None = None
+    event_type: str, str_expr: str | None = None, /, *, kwargs: dict | None = None
 ) -> Callable[..., Any]:
     """Trigger when a Home Assistant event matches the criteria.
 
     Args:
-        event_type: Event types to subscribe to; multiple values act as aliases.
+        event_type: Event type to subscribe to.
         str_expr: Optional filter evaluated against the event payload and context variables.
         kwargs: Extra keyword arguments merged into each call.
 
@@ -164,7 +165,7 @@ def time_active(
 
 
 def mqtt_trigger(
-    topic: str, str_expr: str | None = None, encoding: str = "utf-8", kwargs: dict | None = None
+    topic: str, str_expr: str | None = None, /, *, encoding: str = "utf-8", kwargs: dict | None = None
 ) -> Callable[..., Any]:
     """Trigger when a subscribed MQTT message matches the specification.
 
@@ -180,6 +181,8 @@ def mqtt_trigger(
 def webhook_trigger(
     webhook_id: str,
     str_expr: str | None = None,
+    /,
+    *,
     local_only: bool = True,
     methods: set[WebhookMethod] | list[WebhookMethod] = {"POST", "PUT"},
     kwargs: dict | None = None,
