@@ -251,3 +251,57 @@ async def test_decorator_without_origin_traceback(pyscript, caplog):
     ast_ctx.log_exception(exc_info.value)
     await pyscript.wait_exception(RuntimeError)
     assert "hello.py:0 file.hello: RuntimeError: start failed" in caplog.text
+
+
+async def test_kept_trigger_traceback(pyscript, caplog):
+    """An error of a trigger kept in a variable shows the wait, then where the trigger is made."""
+    await pyscript.start("""
+trigger = state_trigger("pyscript.a / 0")
+
+def wait():
+    trigger.wait_until()
+
+wait()
+""")
+    await pyscript.wait_exception(TypeError)
+
+    folder = pyscript.hass.config.path(FOLDER)
+    expected = f"""
+  File "{folder}/hello.py", line 7, in <module>
+    wait()
+    ~~~~^^
+  File "{folder}/hello.py", line 5, in wait
+    trigger.wait_until()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "{folder}/hello.py", line 2, in <state_trigger>
+    trigger = state_trigger("pyscript.a / 0")
+  File "{folder}/hello.py [state_trigger]", line 1, in <module>
+    pyscript.a / 0
+    ~~~~~~~~~~~^~~
+TypeError: unsupported operand type(s) for /: 'NoneType' and 'int'
+"""
+    assert expected in caplog.text
+
+
+async def test_kept_trigger_traceback_across_snippets(pyscript, caplog):
+    """Snippets, like Jupyter cells, share a filename: the wait stays even if the trigger is made on the same line."""
+    await pyscript.start("""
+exec("trigger = state_trigger('pyscript.a', state_hold=-1)")
+exec("trigger.wait_until()")
+""")
+    await pyscript.wait_exception(TypeError)
+
+    folder = pyscript.hass.config.path(FOLDER)
+    expected = f"""
+  File "{folder}/hello.py", line 3, in <module>
+    exec("trigger.wait_until()")
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "{folder}/hello.py [exec()]", line 1, in <module>
+    trigger.wait_until()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "{folder}/hello.py [exec()]", line 1, in <state_trigger>
+    trigger = state_trigger('pyscript.a', state_hold=-1)
+                                          ^^^^^^^^^^^^^
+TypeError: @state_trigger: not a valid value
+"""
+    assert expected in caplog.text

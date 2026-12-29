@@ -63,7 +63,7 @@ class DecoratorSpec:
     dec_class: type[Decorator]
     args: list[Any]
     kwargs: dict[str, Any]
-    # for error locations; None if not written as a decorator, eg, in task.wait_until()
+    # for error locations; None if unknown, eg, for the old positional arguments of task.wait_until()
     ast_node: ast.expr | None
     # the code that has the decorator and its globals, which can be a module's
     ast_source: Source
@@ -239,7 +239,11 @@ class DecoratorManager(ABC):
         except Exception as exc:
             # the traceback names the frame after the decorated function
             node = decorator.invalid_arg or decorator.spec.ast_node
-            self.ast_ctx.raise_at(node, exc, decorator.spec.ast_source, self.func_name)
+            self.ast_ctx.raise_at(node, exc, decorator.spec.ast_source, self.frame_name(decorator))
+
+    def frame_name(self, decorator: Decorator) -> str:
+        """Name the decorator's traceback frame after the decorated function."""
+        return self.func_name
 
     async def _stop_decorator(self, decorator: Decorator) -> None:
         try:

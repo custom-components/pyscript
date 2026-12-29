@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import asyncio
+from dataclasses import dataclass
+from functools import partial
 import logging
 from typing import Any, ClassVar
 import weakref
@@ -21,7 +23,7 @@ from .decorator_abc import (
     TriggerHandlerDecorator,
     WaitUntilDecorator,
 )
-from .eval import AstEval, EvalFunc, EvalFuncVar
+from .eval import AstEval, AstFunction, EvalFunc, EvalFuncVar
 from .function import Function
 from .logbook import RUNNING_EVENT_FUNC_ARGS
 from .state import State
@@ -63,7 +65,7 @@ class DecoratorRegistry:
         cls._decorators = {}
         DecoratorManager.hass = hass
 
-        Function.register_ast({"task.wait_until": DecoratorRegistry.wait_until_factory})
+        Function.register_ast({"task.wait_until": WaitUntilFunction})
 
         from .decorators import DECORATORS  # pylint: disable=import-outside-toplevel
 
@@ -85,6 +87,10 @@ class DecoratorRegistry:
                 dec_type,
             )
         cls._decorators[dec_type.name] = dec_type
+
+        if issubclass(dec_type, WaitUntilDecorator):
+            # state_trigger("expr") makes a WaitUntilDecoratorSpec
+            Function.register_ast({dec_type.name: partial(TriggerFunction, dec_type)})
 
     @classmethod
     async def get_decorator_by_expr(cls, ast_ctx: AstEval, dec_expr: ast.expr) -> Decorator | None:
@@ -115,8 +121,15 @@ class DecoratorRegistry:
         return None
 
     @classmethod
-    async def wait_until(cls, ast_ctx: AstEval, *args: Any, **kwargs: Any) -> Any:
-        """Build a temporary decorator manager that waits until one of trigger decorators fires."""
+    async def wait_until(
+        cls, ast_ctx: AstEval, node: ast.Call | None, /, *args: Any, **kwargs: Any
+    ) -> dict[str, Any]:
+        """
+        Build a temporary decorator manager that waits until one of trigger decorators fires.
+
+        The triggers are positional arguments, state_trigger("expr"), or, in the old form,
+        keyword arguments, state_trigger="expr".
+        """
 
         kwargs = kwargs.copy()
         for alias, name in LEGACY_WAIT_UNTIL_ARG_ALIASES.items():
@@ -125,10 +138,19 @@ class DecoratorRegistry:
                     raise TypeError(f"task.wait_until() got multiple values for argument '{name}'")
                 kwargs[name] = kwargs.pop(alias)
 
-        if len(args) > 0:
+        triggers = [arg for arg in args if isinstance(arg, WaitUntilDecoratorSpec)]
+        if triggers:
+            for arg in args:
+                if not isinstance(arg, WaitUntilDecoratorSpec):
+                    raise TypeError(
+                        "task.wait_until() positional arguments must be triggers, "
+                        f"not '{type(arg).__name__}'"
+                    )
+        elif len(args) > 0:
             # Preserve legacy positional arguments for now; reject them in a future release.
             ast_ctx.get_logger().warning(
-                "Ambiguous positional arguments in task.wait_until%s; use keyword arguments instead",
+                "Ambiguous positional arguments in task.wait_until%s; pass triggers instead, "
+                'e.g. task.wait_until(state_trigger("expr"), timeout=5)',
                 args,
             )
             for i, arg in enumerate(args):
@@ -137,21 +159,29 @@ class DecoratorRegistry:
                 if key in kwargs:
                     raise TypeError(f"task.wait_until() got multiple values for argument '{key}'")
                 kwargs[key] = arg
+            # an error can't point at an argument: their positions aren't those of the decorators
+            node = None
 
-        func_args = set(kwargs.keys())
-        if len(func_args) == 0:
+        if not triggers and not kwargs:
             return {"trigger_type": "none"}
 
-        found_args = set()
+        found_args = {"timeout", "__test_handshake__"}
         timeout = kwargs.get("timeout")
+        # for trigger1.wait_until(trigger2), float() below would raise an unclear error
+        if isinstance(timeout, WaitUntilDecoratorSpec):
+            raise TypeError(
+                "wait_until() takes a timeout, not a trigger: "
+                "wait on several triggers with task.wait_until(trigger1, trigger2)"
+            )
         # float() also takes a state variable's value, which is a string
         dm = WaitUntilDecoratorManager(ast_ctx, None if timeout is None else float(timeout))
 
-        found_args.add("timeout")
-        found_args.add("__test_handshake__")
+        for trigger in triggers:
+            dm.add(trigger.create_decorator())
 
         for dec_name, dec_class in cls._decorators.items():
-            if dec_name not in func_args:
+            # the old form, state_trigger="expr", can't be mixed with triggers
+            if triggers or dec_name not in kwargs:
                 continue
             if not issubclass(dec_class, WaitUntilDecorator):
                 raise TypeError(f"task.wait_until() doesn't support {dec_name}")
@@ -159,16 +189,21 @@ class DecoratorRegistry:
             dec_args = kwargs[dec_name]
             if not isinstance(dec_args, list):
                 dec_args = [dec_args]
+            if any(isinstance(arg, WaitUntilDecoratorSpec) for arg in dec_args):
+                # without this, event_trigger would wait for an event named "event_trigger('x')"
+                raise TypeError(
+                    f"task.wait_until() takes triggers as positional arguments: "
+                    f"task.wait_until({dec_name}(...)), not {dec_name}={dec_name}(...)"
+                )
             found_args.add(dec_name)
 
             dec_kwargs = {}
-            func_args.remove(dec_name)
             # by name, not by the schema markers, so an error names the argument plainly
             for key in map(str, dec_class.kwargs_schema.schema.keys()):
                 if key in kwargs:
                     dec_kwargs[key] = kwargs[key]
                     found_args.add(key)
-            spec = DecoratorSpec.from_ast(ast_ctx, dec_class, dec_args, dec_kwargs)
+            spec = DecoratorSpec.from_ast(ast_ctx, dec_class, dec_args, dec_kwargs, node=node)
             dm.add(spec.create_decorator())
 
         unknown_args = set(kwargs.keys()).difference(found_args)
@@ -194,14 +229,80 @@ class DecoratorRegistry:
 
         return await dm.wait_until()
 
-    @classmethod
-    def wait_until_factory(cls, ast_ctx):
-        """Return wrapper to call to astFunction with the ast context."""
 
-        async def wait_until_call(*arg, **kw):
-            return await cls.wait_until(ast_ctx, *arg, **kw)
+class TriggerFunction(AstFunction):
+    """A decorator's name called as a function, eg: state_trigger("expr"), which makes a trigger."""
 
-        return wait_until_call
+    def __init__(self, dec_class: type[WaitUntilDecorator], ast_ctx: AstEval) -> None:
+        """Initialize for the decorator class."""
+        super().__init__(ast_ctx)
+        self.__name__ = dec_class.name
+        self.dec_class = dec_class
+
+    def call_at(
+        self, ast_ctx: AstEval, node: ast.Call | None, /, *args: Any, **kwargs: Any
+    ) -> WaitUntilDecoratorSpec:
+        """Make the trigger."""
+        if len(args) == 1 and not kwargs and callable(args[0]):
+            # tt = time_trigger, then @tt on a function, which would silently become a trigger
+            exc = TypeError(
+                f"{self.dec_class.name} can't be used as a decorator under another name: "
+                f"write @{self.dec_class.name} directly"
+            )
+            ast_ctx.raise_at(None, exc, None, "")
+        return WaitUntilDecoratorSpec.from_ast(ast_ctx, self.dec_class, list(args), kwargs, node=node)
+
+
+@dataclass(slots=True, repr=False, eq=False)
+class WaitUntilDecoratorSpec(DecoratorSpec):
+    """
+    A trigger made in a script: what state_trigger("expr") returns.
+
+    Wait on it with trigger.wait_until(5), or on several with task.wait_until(trigger, ..., timeout=5).
+    Each wait makes a new decorator, so a trigger can be waited on again, and from several tasks at once.
+    """
+
+    @property
+    def wait_until(self) -> TriggerWaitUntilFunction:
+        """Return the function that waits until the trigger fires."""
+        # the context is only for calls from native code, a script's call passes its own
+        return TriggerWaitUntilFunction(AstEval(self.global_ctx, self.ast_source), self)
+
+
+class WaitUntilFunction(AstFunction):
+    """task.wait_until()."""
+
+    __name__ = "task.wait_until"
+
+    async def call_at(  # pylint: disable=invalid-overridden-method
+        self, ast_ctx: AstEval, node: ast.Call | None, /, *args: Any, **kwargs: Any
+    ) -> dict[str, Any]:
+        """Wait until one of the triggers fires."""
+        try:
+            return await DecoratorRegistry.wait_until(ast_ctx, node, *args, **kwargs)
+        except Exception as exc:
+            # like a builtin's, an error points at the call
+            ast_ctx.raise_at(None, exc, None, "")
+
+
+class TriggerWaitUntilFunction(WaitUntilFunction):
+    """trigger.wait_until(timeout), the same as task.wait_until(trigger, timeout=timeout)."""
+
+    def __init__(self, ast_ctx: AstEval, spec: WaitUntilDecoratorSpec) -> None:
+        """Initialize for the trigger."""
+        super().__init__(ast_ctx)
+        self.__name__ = f"{spec.dec_class.name}.wait_until"
+        self.spec = spec
+
+    async def call_at(
+        self, ast_ctx: AstEval, node: ast.Call | None, /, *args: Any, **kwargs: Any
+    ) -> dict[str, Any]:
+        """Wait until the trigger fires; the only argument is timeout, by position or by name."""
+        if len(args) > 1 or (args and "timeout" in kwargs):
+            ast_ctx.raise_at(None, TypeError("wait_until() takes at most one argument, timeout"), None, "")
+        if args:
+            kwargs["timeout"] = args[0]
+        return await super().call_at(ast_ctx, node, self.spec, **kwargs)
 
 
 class WaitUntilDecoratorManager(DecoratorManager):
@@ -212,6 +313,10 @@ class WaitUntilDecoratorManager(DecoratorManager):
         super().__init__(ast_ctx, ast_ctx.name)
         self.timeout = timeout
         self._future: asyncio.Future[DispatchData] = self.hass.loop.create_future()
+
+    def frame_name(self, decorator: Decorator) -> str:
+        """Name a trigger's frame like a lambda's: it runs as code of its own, written where it's made."""
+        return f"<{decorator.name}>"
 
     async def dispatch(self, data: DispatchData) -> None:
         """Resolve the waiting future on the first incoming dispatch."""

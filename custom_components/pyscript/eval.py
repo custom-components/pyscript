@@ -1,5 +1,6 @@
 """Python interpreter for pyscript."""
 
+from abc import ABC, abstractmethod
 import ast
 import asyncio
 import builtins
@@ -1037,6 +1038,36 @@ class EvalFuncVarClassInst(EvalFuncVar):
         return await self.func.call(self.ast_ctx, self.class_inst, *args, **kwargs)
 
 
+class AstFunction(ABC):
+    """
+    A function that receives the context and the node of its call.
+
+    Register the class with Function.register_ast().
+    """
+
+    # the name in a script, eg, for the log name of a task that runs it
+    __name__: str
+
+    def __init__(self, ast_ctx: "AstEval") -> None:
+        """Initialize with the context for calls from native code."""
+        self.ast_ctx = ast_ctx
+        if inspect.iscoroutinefunction(self.call_at):
+            # so call_func() awaits a functools.partial() of it, and task.executor() rejects it
+            inspect.markcoroutinefunction(self)
+
+    def __repr__(self) -> str:
+        """Represent it as the function it is in a script."""
+        return f"<function {self.__name__}>"
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        """Handle a call from native code."""
+        return self.call_at(self.ast_ctx, None, *args, **kwargs)
+
+    @abstractmethod
+    def call_at(self, ast_ctx: "AstEval", node: ast.Call | None, /, *args: Any, **kwargs: Any) -> Any:
+        """Handle a call, maybe async; node is None if the call isn't written in a script."""
+
+
 class AstEval:
     """Python interpreter AST object evaluator."""
 
@@ -1094,7 +1125,7 @@ class AstEval:
         name = "ast_" + arg.__class__.__name__.lower()
         raise NotImplementedError(f"{self.name}: not implemented ast " + name)
 
-    async def aeval(self, arg, undefined_check=True):
+    async def aeval(self, arg: ast.AST, undefined_check: bool = True) -> Any:
         """Vector to specific function based on ast class type."""
         name = "ast_" + arg.__class__.__name__.lower()
         val = await getattr(self, name, self.ast_not_implemented)(arg)
@@ -2489,6 +2520,9 @@ class AstEval:
                 kwargs[name] = value
         if only_star:
             args = tuple(args)
+        if isinstance(func, AstFunction):
+            result = func.call_at(self, arg, *args, **kwargs)
+            return await result if inspect.iscoroutine(result) else result
         #
         # try to deduce function name, although this only works in simple cases
         #
@@ -2592,6 +2626,10 @@ class AstEval:
             _LOGGER.debug("%s: calling %s(%s, %s)", self.name, func_name, arg_str, kwargs_str)
         if isinstance(func, (EvalFunc, EvalFuncVar)):
             return await func.call(self, *args, **kwargs)
+        if isinstance(func, AstFunction):
+            # func() would use the context it was taken from, which may run another file's code by now
+            result = func.call_at(self, None, *args, **kwargs)
+            return await result if inspect.iscoroutine(result) else result
         if isinstance(func, MethodType) and is_pyscript_func(func.__func__):
             # eg, a pyscript function wrapped by classmethod(), bound to the class
             return await func.__func__.call(self, func.__self__, *args, **kwargs)
@@ -3042,6 +3080,7 @@ class EvalExceptionFormatter:
 
         self.current_func: str | None = None
         self._last_source: Source | None = None
+        self._last_node: ast.AST = ast.Pass()
         # the frames of the stack up to the last script frame
         self.script_frames = 0
         # the last frame of a file or a notebook cell, not of an expression or eval() code
@@ -3146,7 +3185,13 @@ class EvalExceptionFormatter:
                         # the error belongs to the script source; drop the internal frames that raised it
                         del self.stack[self.script_frames :]
                         source = frame.f_locals["source"]
-                        self.current_func = frame.f_locals["func_name"]
+                        if source is not None:
+                            # a trigger written in the call that waits on it is in the frame of the call
+                            node = frame.f_locals["node"]
+                            in_call = any(node is val for val in ast.walk(self._last_node))
+                            self.current_func = (
+                                self.stack[-1].name if in_call else frame.f_locals["func_name"]
+                            )
                     elif ctx is not current_ctx:
                         # code run by eval() or exec() is outside the calling function
                         if current_ctx is not None:
@@ -3157,6 +3202,7 @@ class EvalExceptionFormatter:
                     # where a decorator not created from source is written isn't known: no frame for it
                     for val in frame.f_locals.values() if source is not None else ():
                         if isinstance(val, (ast.expr, ast.stmt, ast.keyword)) and hasattr(val, "lineno"):
+                            self._last_node = val
                             self.lineno = val.lineno
                             self.col_offset = val.col_offset
                             self.end_col_offset = (
@@ -3169,7 +3215,8 @@ class EvalExceptionFormatter:
                             break
                     if raise_at:
                         # an expression of that place or the function it started may follow, in frames of their own
-                        current_ctx = self.current_func = self._last_source = None
+                        if source is not None:
+                            current_ctx = self.current_func = self._last_source = None
                         # skip the internals that raised it, up to the script code that runs there
                         while (
                             current_tb.tb_next and current_tb.tb_next.tb_frame.f_code.co_filename != __file__

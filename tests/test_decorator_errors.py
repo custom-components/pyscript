@@ -387,10 +387,24 @@ async def test_wait_until_argument_error(pyscript, caplog):
     assert (
         """line 5, in func1
     task.wait_until(state_trigger="pyscript.a", state_hold=-1)
-    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-TypeError: @state_trigger: not a valid value at 'state_hold'
+                                                ^^^^^^^^^^^^^
+TypeError: @state_trigger: not a valid value
 """
     ) in msg
+    assert msg.count("task.wait_until(") == 1
+
+
+@pytest.mark.asyncio
+async def test_wait_until_legacy_argument_error(pyscript, caplog):
+    """With the old positional arguments, an error shows the whole call, not another trigger's argument."""
+    msg = await wait_until_error(
+        pyscript, caplog, 'task.wait_until("pyscript.a", time_trigger=123, timeout=0)', TypeError
+    )
+    assert msg.endswith("""line 5, in func1
+    task.wait_until("pyscript.a", time_trigger=123, timeout=0)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: @time_trigger: expected str at '[0]'
+""")
 
 
 @pytest.mark.asyncio
