@@ -27,6 +27,12 @@ from .state import State
 
 _LOGGER = logging.getLogger(__name__)
 
+LEGACY_WAIT_UNTIL_ARG_ALIASES = {
+    "mqtt_trigger_encoding": "encoding",
+    "webhook_local_only": "local_only",
+    "webhook_methods": "methods",
+}
+
 LEGACY_WAIT_UNTIL_ARGS = [
     "state_trigger",
     "state_check_now",
@@ -112,15 +118,22 @@ class DecoratorRegistry:
     async def wait_until(cls, ast_ctx: AstEval, *args: Any, **kwargs: Any) -> Any:
         """Build a temporary decorator manager that waits until one of trigger decorators fires."""
 
+        kwargs = kwargs.copy()
+        for alias, name in LEGACY_WAIT_UNTIL_ARG_ALIASES.items():
+            if alias in kwargs:
+                if name in kwargs:
+                    raise TypeError(f"task.wait_until() got multiple values for argument '{name}'")
+                kwargs[name] = kwargs.pop(alias)
+
         if len(args) > 0:
             # Preserve legacy positional arguments for now; reject them in a future release.
             ast_ctx.get_logger().warning(
                 "Ambiguous positional arguments in task.wait_until%s; use keyword arguments instead",
                 args,
             )
-            kwargs = kwargs.copy()
             for i, arg in enumerate(args):
                 key = LEGACY_WAIT_UNTIL_ARGS[i]
+                key = LEGACY_WAIT_UNTIL_ARG_ALIASES.get(key, key)
                 if key in kwargs:
                     raise TypeError(f"task.wait_until() got multiple values for argument '{key}'")
                 kwargs[key] = arg

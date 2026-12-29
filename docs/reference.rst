@@ -1885,10 +1885,11 @@ It takes the following keyword arguments (all are optional):
 - ``mqtt_trigger=None`` can be set to a string or list of two strings, just like
   ``@mqtt_trigger``. The first string is the MQTT topic, and the second string
   (when the setting is a two-element list) is an expression based on the message variables.
+- ``encoding="utf-8"`` is used with ``mqtt_trigger`` to specify the payload decoding encoding.
 - ``webhook_trigger=None`` can be set to a string or list of two strings, just like ``@webhook_trigger``. The first string is the webhook id, and the second string (when the setting is a two-element list) is an expression based on the message variables.
-- ``webhook_local_only=True`` is used with ``webhook_trigger`` to specify whether to only allow
+- ``local_only=True`` is used with ``webhook_trigger`` to specify whether to only allow
   local webhooks.
-- ``webhook_methods={"POST", "PUT"}`` is used with ``webhook_trigger`` to specify allowed webhook
+- ``methods={"POST", "PUT"}`` is used with ``webhook_trigger`` to specify allowed webhook
   request methods.
 - ``timeout=None`` an overall timeout in seconds, which can be floating point.
   ``timeout=0`` returns without waiting, after the initial check of ``state_trigger``.
@@ -1918,6 +1919,10 @@ It takes the following keyword arguments (all are optional):
   the ``state_hold_false`` period begins. If ``True``, a wait for the next ``False`` value begins.
   If ``state_check_now`` is also set, ``task.wait_until()`` will still return immediately if the
   expression is initially ``True``.
+
+The older keyword names ``webhook_local_only``, ``webhook_methods`` and
+``mqtt_trigger_encoding`` are still accepted as aliases, so scripts written for previous releases
+keep working.
 
 When a trigger occurs, the return value is a ``dict`` containing the same keyword values that are
 passed into the function when the corresponding decorator trigger occurs. There will always be a key
