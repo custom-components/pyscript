@@ -22,7 +22,7 @@ async def test_wait_until_fires_while_starting(pyscript, monkeypatch):
     await pyscript.start("""
 @time_trigger("startup")
 def func():
-    trig = task.wait_until(state_trigger="pyscript.var1 == '1'", event_trigger="test_event")
+    trig = task.wait_until(state_trigger("pyscript.var1 == '1'"), event_trigger("test_event"))
     pyscript.done = trig["trigger_type"]
 """)
     await pyscript.wait_done("state")
@@ -39,7 +39,7 @@ async def test_wait_until_cancelled_while_starting(pyscript, monkeypatch):
     monkeypatch.setattr(EventTriggerDecorator, "start", slow_start)
     await pyscript.start("""
 def wait():
-    task.wait_until(state_trigger="pyscript.var1 == '1'", event_trigger="test_event")
+    task.wait_until(state_trigger("pyscript.var1 == '1'"), event_trigger("test_event"))
 
 @time_trigger("startup")
 def func():
@@ -61,7 +61,8 @@ async def test_wait_until_shutdown_trigger_cancelled(pyscript):
     await pyscript.start("""
 def wait():
     task.wait_until(
-        time_trigger=["shutdown", "once(2030/07/01 12:00:00)"], event_trigger="test_event"
+        time_trigger("shutdown", "once(2030/07/01 12:00:00)"),
+        event_trigger("test_event"),
     )
 
 @time_trigger("startup")
@@ -82,14 +83,14 @@ def func():
 @pytest.mark.parametrize(
     ("args", "trigger_type"),
     [
-        ("""state_trigger="pyscript.var1 == '1'", timeout=0""", "state"),
-        ("""state_trigger="pyscript.var1 == '1'", timeout=-5""", "state"),
-        ("""state_trigger="pyscript.var1 == '2'", timeout=0""", "timeout"),
-        ("""event_trigger="test_event", timeout='1e-6'""", "timeout"),
+        ("""state_trigger("pyscript.var1 == '1'"), timeout=0""", "state"),
+        ("""state_trigger("pyscript.var1 == '1'"), timeout=-5""", "state"),
+        ("""state_trigger("pyscript.var1 == '2'"), timeout=0""", "timeout"),
+        ("""event_trigger("test_event"), timeout='1e-6'""", "timeout"),
         ("timeout=0", "timeout"),
         ("timeout=None", "none"),
         # its stop() dispatches "shutdown"
-        ("""time_trigger=["shutdown", "once(2030/07/01 12:00:00)"], timeout=1e-6""", "timeout"),
+        ("""time_trigger("shutdown", "once(2030/07/01 12:00:00)"), timeout=1e-6""", "timeout"),
     ],
 )
 async def test_wait_until_timeout(pyscript, args, trigger_type):
@@ -106,7 +107,7 @@ def func():
 @pytest.mark.asyncio
 async def test_wait_until_bad_timeout(pyscript):
     """A timeout that isn't a number is an error."""
-    await pyscript.start("""task.wait_until(event_trigger="test_event", timeout="abc")""")
+    await pyscript.start("""task.wait_until(event_trigger("test_event"), timeout="abc")""")
     await pyscript.wait_exception(ValueError, match="could not convert string to float: 'abc'")
 
 

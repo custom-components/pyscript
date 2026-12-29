@@ -286,7 +286,7 @@ def func4a_hold_false():
     global seq_num
 
     seq_num += 1
-    res = task.wait_until(state_trigger="int(pyscript.f4avar2) >= 10", state_hold_false=0, __test_handshake__=["pyscript.done2", seq_num], state_check_now=True)
+    res = task.wait_until(state_trigger("int(pyscript.f4avar2) >= 10", state_hold_false=0, __test_handshake__=["pyscript.done2", seq_num], state_check_now=True))
     pyscript.done = [seq_num, res.get("value", None)]
 
 @service
@@ -296,7 +296,7 @@ def func4b_hold_false():
     func4b_hold_false_id = task.current_task()
     while 1:
         seq_num += 1
-        res = task.wait_until(state_trigger="int(pyscript.f4bvar2) >= 10", state_hold_false=0, __test_handshake__=["pyscript.done2", seq_num], state_check_now=False)
+        res = task.wait_until(state_trigger("int(pyscript.f4bvar2) >= 10", state_hold_false=0, __test_handshake__=["pyscript.done2", seq_num], state_check_now=False))
         pyscript.done = [seq_num, res["value"]]
 
 @service
@@ -307,7 +307,7 @@ def func4c_hold_false():
     while 1:
         # this should never trigger
         seq_num += 1
-        res = task.wait_until(state_trigger="int(pyscript.f4bvar2) >= 10", state_hold_false=1000, __test_handshake__=["pyscript.done2", seq_num], state_check_now=True)
+        res = task.wait_until(state_trigger("int(pyscript.f4bvar2) >= 10", state_hold_false=1000, __test_handshake__=["pyscript.done2", seq_num], state_check_now=True))
         pyscript.f4bvar2 = 0
         pyscript.done = [seq_num, res.get("value", None)]
 
@@ -913,10 +913,12 @@ async def test_wait_until_watch_undefined_is_none(pyscript):
 @time_trigger("startup")
 def func1():
     res = task.wait_until(
-        state_trigger="pyscript.var1 == 'on' and pyscript.var2.old is None and pyscript.nonexist is None",
-        watch=["pyscript.var1"],
+        state_trigger(
+            "pyscript.var1 == 'on' and pyscript.var2.old is None and pyscript.nonexist is None",
+            watch=["pyscript.var1"],
+            __test_handshake__=["pyscript.done2", "ready"],
+        ),
         timeout=5,
-        __test_handshake__=["pyscript.done2", "ready"],
     )
     pyscript.done = [res["trigger_type"], res["var_name"]]
 """
@@ -1176,14 +1178,14 @@ def func_startup_sync(trigger_type=None, trigger_time=None):
     pyscript.done = seq_num
 
     seq_num += 1
-    res = task.wait_until(event_trigger=["test_event4b", "arg1 == 25 and arg2 == 35"], timeout=10, __test_handshake__=["pyscript.done2", seq_num])
+    res = task.wait_until(event_trigger("test_event4b", "arg1 == 25 and arg2 == 35"), timeout=10, __test_handshake__=["pyscript.done2", seq_num])
     del res["context"]
     log.info(f"func4 trigger_type = {res}")
 
     pyscript.done = [seq_num, res]
 
     seq_num += 1
-    res = task.wait_until(state_trigger="pyscript.f4var2 == '2'", timeout=10)
+    res = task.wait_until(state_trigger("pyscript.f4var2 == '2'"), timeout=10)
     log.info(f"func4 trigger_type = {res}")
     pyscript.done = [seq_num, res]
 
@@ -1193,7 +1195,7 @@ def func_startup_sync(trigger_type=None, trigger_time=None):
     state.set("pyscript.setVar1", 1 + int(state.get("pyscript.setVar1")), {"attr1": 456, "attr2": 987})
 
     seq_num += 1
-    res = task.wait_until(state_trigger=["False", "pyscript.xyznotset", "pyscript.f4var2 == '10' and pyscript.f4var2.old == '2'"], timeout=10, state_hold=1e-6)
+    res = task.wait_until(state_trigger("False", "pyscript.xyznotset", "pyscript.f4var2 == '10' and pyscript.f4var2.old == '2'", state_hold=1e-6), timeout=10)
     log.info(f"func4 trigger_type = {res}")
     res["context"] = {"user_id": res["context"].user_id, "parent_id": res["context"].parent_id, "id": "1234"}
     pyscript.done = [seq_num, res, pyscript.setVar1, pyscript.setVar1.attr1, state.get("pyscript.setVar1.attr2"),
@@ -1203,11 +1205,11 @@ def func_startup_sync(trigger_type=None, trigger_time=None):
     # check some fall-though cases based on attribute state triggers
     #
     seq_num += 1
-    res = task.wait_until(state_trigger=["pyscript.setVar1 == '2' and pyscript.setVar1.attr2 == 987"], timeout=10, state_hold=1e-6)
+    res = task.wait_until(state_trigger("pyscript.setVar1 == '2' and pyscript.setVar1.attr2 == 987", state_hold=1e-6), timeout=10)
     pyscript.done = [seq_num, pyscript.setVar1, pyscript.setVar1.attr2]
 
     seq_num += 1
-    res = task.wait_until(state_trigger="pyscript.setVar1 == '2' and pyscript.setVar1.attr1 == 456 and pyscript.setVar1.nosuchattr == None")
+    res = task.wait_until(state_trigger("pyscript.setVar1 == '2' and pyscript.setVar1.attr1 == 456 and pyscript.setVar1.nosuchattr == None"))
     pyscript.done = [seq_num, pyscript.setVar1, pyscript.setVar1.attr1]
 
     seq_num += 1
@@ -1215,7 +1217,7 @@ def func_startup_sync(trigger_type=None, trigger_time=None):
     # now() returns 1usec before 2020/7/1 12:00:00, so trigger right
     # at noon
     #
-    res = task.wait_until(time_trigger="once(2020/07/01 12:00:00)", timeout=10)
+    res = task.wait_until(time_trigger("once(2020/07/01 12:00:00)"), timeout=10)
     log.info(f"func4 trigger_type = {res}")
     pyscript.done = [seq_num, res["trigger_type"], str(res["trigger_time"])]
 
@@ -1224,7 +1226,7 @@ def func_startup_sync(trigger_type=None, trigger_time=None):
     # this should pick up the trigger interval at noon, and not trigger immediately
     # due to the state change because of the state_hold
     #
-    res = task.wait_until(time_trigger="period(2020/07/01 11:00, 1 hour)", timeout=10, state_trigger="pyscript.f4var2 == '10'", state_hold=10000)
+    res = task.wait_until(time_trigger("period(2020/07/01 11:00, 1 hour)"), state_trigger("pyscript.f4var2 == '10'", state_hold=10000), timeout=10)
     log.info(f"func4 trigger_type = {res}")
     pyscript.done = [seq_num, res["trigger_type"], str(res["trigger_time"])]
 
@@ -1233,7 +1235,7 @@ def func_startup_sync(trigger_type=None, trigger_time=None):
     # cron triggers at 10am, 11am, noon, 1pm, 2pm, 3pm, so this
     # should trigger at noon.
     #
-    res = task.wait_until(time_trigger="cron(0 10-15 * * *)", timeout=10, state_trigger="pyscript.f4var2 == '10'", state_hold=10000)
+    res = task.wait_until(time_trigger("cron(0 10-15 * * *)"), state_trigger("pyscript.f4var2 == '10'", state_hold=10000), timeout=10)
     log.info(f"func4 trigger_type = {res}")
     pyscript.done = [seq_num, res["trigger_type"], str(res["trigger_time"])]
 
@@ -1242,7 +1244,7 @@ def func_startup_sync(trigger_type=None, trigger_time=None):
     # also add some month and day ranges; should still trigger at noon
     # on 7/1.
     #
-    res = task.wait_until(time_trigger="cron(0 10-15 1-5 6,7 *)", timeout=10, state_trigger="pyscript.f4var2 == '15'")
+    res = task.wait_until(time_trigger("cron(0 10-15 1-5 6,7 *)"), state_trigger("pyscript.f4var2 == '15'"), timeout=10)
     log.info(f"func4 trigger_type = {res}")
     pyscript.done = [seq_num, res["trigger_type"], str(res["trigger_time"])]
 
@@ -1251,7 +1253,7 @@ def func_startup_sync(trigger_type=None, trigger_time=None):
     # make sure a short timeout works, for a trigger further out in time
     # (7/5 at 3pm)
     #
-    res = task.wait_until(time_trigger="cron(0 15 5 6,7 *)", timeout=1e-6)
+    res = task.wait_until(time_trigger("cron(0 15 5 6,7 *)"), timeout=1e-6)
     log.info(f"func4 trigger_type = {res}")
     pyscript.done = [seq_num, res]
 
@@ -1260,7 +1262,7 @@ def func_startup_sync(trigger_type=None, trigger_time=None):
     # make sure a short timeout works when there is only a state trigger
     # that isn't true
     #
-    res = task.wait_until(state_trigger="pyscript.f4var2 == '20'", timeout=1e-6)
+    res = task.wait_until(state_trigger("pyscript.f4var2 == '20'"), timeout=1e-6)
     log.info(f"func4 trigger_type = {res}")
     pyscript.done = [seq_num, res]
 
@@ -1269,7 +1271,7 @@ def func_startup_sync(trigger_type=None, trigger_time=None):
     # make sure a short timeout works when there is a state trigger that is true
     # immediately but is waiting for state_hold
     #
-    res = task.wait_until(state_trigger="pyscript.f4var2 == '10'", timeout=1e-6, state_hold=1)
+    res = task.wait_until(state_trigger("pyscript.f4var2 == '10'", state_hold=1), timeout=1e-6)
     log.info(f"func4 trigger_type = {res}")
     pyscript.done = [seq_num, res]
 
@@ -1278,7 +1280,7 @@ def func_startup_sync(trigger_type=None, trigger_time=None):
     # make sure a short timeout works when there is a state trigger that while
     # true isn't checked immediately
     #
-    res = task.wait_until(state_trigger="pyscript.f4var2 == '11'", timeout=1e-6, state_check_now=False)
+    res = task.wait_until(state_trigger("pyscript.f4var2 == '11'", state_check_now=False), timeout=1e-6)
     log.info(f"func4 trigger_type = {res}")
     pyscript.done = [seq_num, res]
 
@@ -1302,7 +1304,7 @@ def func_startup_sync(trigger_type=None, trigger_time=None):
     #
     # make sure we return when there only past triggers and no timeout
     #
-    res = task.wait_until(time_trigger="once(2020/7/1 11:59:59.999)")
+    res = task.wait_until(time_trigger("once(2020/7/1 11:59:59.999)"))
     log.info(f"func4 trigger_type = {res}")
     pyscript.done = [seq_num, res]
 

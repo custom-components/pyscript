@@ -377,7 +377,7 @@ async def test_webhook_handler_timeout_keeps_function_running(pyscript, hass):
     await pyscript.start("""
 @webhook_handler("slow_done", timeout=0.05)
 def webhook_slow_done(**_):
-    task.wait_until(event_trigger="release_slow_done")
+    task.wait_until(event_trigger("release_slow_done"))
     pyscript.done = "finished"
 """)
     response = await webhook.async_handle_webhook(hass, "slow_done", _request())

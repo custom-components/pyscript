@@ -444,7 +444,7 @@ async def test_service_task_unique_kill_me(pyscript, hass):
 @task_unique("svc_kill_me", kill_me=True)
 def slow(n=None):
     pyscript.done = ["started", n]
-    task.wait_until(state_trigger="pyscript.release == 'go'")
+    task.wait_until(state_trigger("pyscript.release == 'go'"))
     pyscript.done = ["finished", n]
 """)
 
