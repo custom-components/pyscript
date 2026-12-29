@@ -576,7 +576,6 @@ def test_expression_decorator_create_expression_uses_origin_context():
 
     with (
         patch.object(decorators_base_module, "AstEval", FakeAstEvalForExpression),
-        patch.object(Function, "install_ast_funcs") as install_ast_funcs,
     ):
         decorator.create_expression("value > 1")
 
@@ -587,7 +586,6 @@ def test_expression_decorator_create_expression_uses_origin_context():
     assert ast_eval.source.name == "expression_test"
     assert ast_eval.global_ctx is origin_ctx.global_ctx
     assert ast_eval.parse_calls == [("value > 1", "eval")]
-    install_ast_funcs.assert_called_once_with(ast_eval)
 
 
 def test_expression_decorator_create_expression_formats_function_manager_name():
@@ -599,7 +597,6 @@ def test_expression_decorator_create_expression_formats_function_manager_name():
 
     with (
         patch.object(decorators_base_module, "AstEval", FakeAstEvalForExpression),
-        patch.object(Function, "install_ast_funcs") as install_ast_funcs,
     ):
         decorator.create_expression("value > 1")
 
@@ -609,7 +606,6 @@ def test_expression_decorator_create_expression_formats_function_manager_name():
     assert ast_eval.source.name == "@expression_test()"
     assert ast_eval.global_ctx is manager.ast_ctx.global_ctx
     assert ast_eval.parse_calls == [("value > 1", "eval")]
-    install_ast_funcs.assert_called_once_with(ast_eval)
 
 
 @pytest.mark.asyncio

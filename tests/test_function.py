@@ -4,7 +4,7 @@ from ast import literal_eval
 import asyncio
 from datetime import datetime as dt
 import re
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 from mock_open import MockOpen
 import pytest
@@ -46,16 +46,6 @@ def services():
         "domain": {"turn_on": None, "turn_off": None, "toggle": None},
         "helpers": {"set_state": None, "restart": None},
     }
-
-
-def test_install_ast_funcs(ast_functions):  # pylint: disable=redefined-outer-name
-    """Test installing ast functions."""
-    ast_ctx = MagicMock()
-    ast_ctx.func.return_value = "ok"
-
-    with patch.object(Function, "ast_functions", ast_functions):
-        Function.install_ast_funcs(ast_ctx)
-        assert len(ast_ctx.method_calls) == 3
 
 
 @pytest.mark.parametrize(
@@ -1881,3 +1871,63 @@ def func_trig_waits():
 
     pyscript.hass.states.async_set("pyscript.var3", "1")
     await pyscript.wait_exception(RuntimeError, match="generator expression element can't wait")
+
+
+async def test_script_function_replaces_print(pyscript):
+    """A script's own function is found before pyscript's print(), in a function too."""
+    await pyscript.start("""
+def print(msg):
+    return f"mine: {msg}"
+
+def func():
+    pyscript.done = print("hello")
+
+func()
+""")
+    await pyscript.wait_done("mine: hello")
+
+
+async def test_ast_function_in_decorator_expression(pyscript):
+    """A decorator's expression, and a function it calls, can use the functions that need its context."""
+    await pyscript.start("""
+def check(value):
+    log.info(f"checking {value}")
+    return value == 1
+
+@event_trigger("test_event", "pyscript.get_global_ctx() == 'file.hello' and check(value)")
+def func(value):
+    pyscript.done = value
+""")
+    pyscript.hass.bus.async_fire("test_event", {"value": 1})
+    await pyscript.wait_done(1)
+
+
+async def test_ast_function_in_eval(pyscript):
+    """A module's function sees its own global context, also when eval() calls it."""
+    pyscript.add_file(
+        "modules/helper.py",
+        """
+def get_ctx():
+    return pyscript.get_global_ctx()
+""",
+    )
+    await pyscript.start("""
+import helper
+
+pyscript.done = [helper.get_ctx(), eval("helper.get_ctx()"), eval("pyscript.get_global_ctx()")]
+""")
+    await pyscript.wait_done(["modules.helper", "modules.helper", "file.hello"])
+
+
+async def test_ast_function_is_same_object(pyscript):
+    """A function made for a context is the same object each time its name is used."""
+    await pyscript.start("""
+def func1():
+    return task.unique
+
+def func2():
+    return task.unique
+
+pyscript.done = func1() is func2()
+""")
+    await pyscript.wait_done("True")

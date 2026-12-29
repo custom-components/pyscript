@@ -418,7 +418,6 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         GlobalContextMgr.set(global_ctx_name, global_ctx)
 
         ast_ctx = JupyterAstEval(global_ctx, Source(global_ctx_name, ""))
-        Function.install_ast_funcs(ast_ctx)
         bind_address = hass.data[DOMAIN][CONFIG_ENTRY].data.get(CONF_JUPYTER_BIND_ADDRESS)
         kernel = Kernel(call.data, ast_ctx, global_ctx, global_ctx_name, bind_address=bind_address)
         await kernel.session_start()

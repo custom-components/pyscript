@@ -100,7 +100,7 @@ def ast_eval_exec_factory(ast_ctx, mode):
         eval_ast = AstEval(ast_ctx.global_ctx, source, name=ast_ctx.name)
         eval_ast.owner_global_ctx = ast_ctx.owner_global_ctx
         eval_ast.parse(mode=mode)
-        eval_ast.local_sym_table = ast_ctx.local_sym_table
+        eval_ast.external_vars = ast_ctx.external_vars
         if eval_globals is not None:
             eval_ast.global_sym_table = eval_globals
             if eval_locals is not None:
@@ -188,12 +188,14 @@ def ast_locals_factory(ast_ctx):
 #
 # Built-in functions that are also passed the ast context
 #
-BUILTIN_AST_FUNCS_FACTORY = {
-    "eval": ast_eval_factory,
-    "exec": ast_exec_factory,
-    "globals": ast_globals_factory,
-    "locals": ast_locals_factory,
-}
+Function.register_ast(
+    {
+        "eval": ast_eval_factory,
+        "exec": ast_exec_factory,
+        "globals": ast_globals_factory,
+        "locals": ast_locals_factory,
+    }
+)
 
 
 #
@@ -1054,7 +1056,10 @@ class AstEval:
         self.global_sym_table: SymTable = global_ctx.get_global_sym_table() if global_ctx else {}
         self.sym_table_stack: list[SymTable] = []
         self.sym_table = self.global_sym_table
-        self.local_sym_table: SymTable = {}
+        # Function.ast_functions that this context has used, by name
+        self.ast_funcs: dict[str, Any] = {}
+        # variables passed to eval(), eg, for a decorator's expression
+        self.external_vars: SymTable = {}
         self.user_locals: SymTable = {}
         self.curr_func: EvalFunc | None = None
         self.genexp_iter = None  # the outermost iterator of the generator expression being evaluated
@@ -2022,14 +2027,16 @@ class AstEval:
                         raise UnboundLocalError(unbound_local_msg(arg.id))
                     raise NameError(unbound_free_msg(arg.id))
                 return val
-            if arg.id in self.local_sym_table:
-                return self.local_sym_table[arg.id]
+            if arg.id in self.external_vars:
+                return self.external_vars[arg.id]
             if arg.id in self.global_sym_table:
                 if self.curr_func and not in_class and arg.id in self.curr_func.local_names:
                     raise UnboundLocalError(unbound_local_msg(arg.id))
                 return self.global_sym_table[arg.id]
-            if arg.id in BUILTIN_AST_FUNCS_FACTORY:
-                return BUILTIN_AST_FUNCS_FACTORY[arg.id](self)
+            if arg.id in Function.ast_functions:
+                if arg.id not in self.ast_funcs:
+                    self.ast_funcs[arg.id] = Function.ast_functions[arg.id](self)
+                return self.ast_funcs[arg.id]
             if hasattr(builtins, arg.id) and arg.id not in BUILTIN_EXCLUDE and arg.id[0] != "_":
                 return getattr(builtins, arg.id)
             if Function.get(arg.id):
@@ -2916,10 +2923,6 @@ class AstEval:
         except Exception:
             _LOGGER.exception("Error while formatting ast exception")
 
-    def set_local_sym_table(self, sym_table):
-        """Set the local symbol table."""
-        self.local_sym_table = sym_table
-
     def set_global_ctx(self, global_ctx):
         """Set the global context."""
         self.global_ctx = global_ctx
@@ -2931,6 +2934,7 @@ class AstEval:
             self.global_sym_table = global_ctx.get_global_sym_table()
         if len(self.sym_table_stack) > 0:
             self.sym_table_stack[0] = self.global_sym_table
+        self.ast_funcs.clear()
 
     def get_global_ctx(self):
         """Return the global context."""
@@ -2992,7 +2996,7 @@ class AstEval:
         for keyw in set(keyword.kwlist) - {"yield"}:
             if keyw.lower().startswith(root):
                 words.add(keyw)
-        sym_table = BUILTIN_AST_FUNCS_FACTORY.copy()
+        sym_table = {}
         for name, value in builtins.__dict__.items():
             if name[0] != "_" and name not in BUILTIN_EXCLUDE:
                 sym_table[name] = value
@@ -3002,12 +3006,10 @@ class AstEval:
                 words.add(name)
         return words
 
-    async def eval(self, new_state_vars: dict[str, Any] | None = None, merge_local: bool = False) -> Any:
-        """Execute parsed code, with the optional state variables added to the scope."""
-        if new_state_vars:
-            if not merge_local:
-                self.local_sym_table = {}
-            self.local_sym_table.update(new_state_vars)
+    async def eval(self, external_vars: SymTable | None = None) -> Any:
+        """Execute parsed code, with the optional external variables added to the scope."""
+        if external_vars is not None:
+            self.external_vars = external_vars
         if self.ast:
             val = await self.aeval(self.ast)
             if isinstance(val, EvalStopFlow):

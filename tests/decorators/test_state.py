@@ -37,3 +37,19 @@ def func(seq):
     if active:
         await pyscript.wait_done(1)
     await pyscript.wait_done(2)
+
+
+async def test_state_active_var_created_later(pyscript):
+    """@state_active sees a state variable that didn't exist at its first check."""
+    await pyscript.start("""
+@event_trigger("test_event")
+@state_active("pyscript.gate == 'on'")
+def func():
+    pyscript.done = "done"
+""")
+    hass = pyscript.hass
+    hass.bus.async_fire("test_event")
+    await hass.async_block_till_done()
+    hass.states.async_set("pyscript.gate", "on")
+    hass.bus.async_fire("test_event")
+    await pyscript.wait_done("done")

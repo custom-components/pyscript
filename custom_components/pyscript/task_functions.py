@@ -51,7 +51,6 @@ class TaskFunctions:
             )
             # the task belongs to the same script as the code that created it
             new_ast_ctx.owner_global_ctx = ast_ctx.owner_global_ctx
-            Function.install_ast_funcs(new_ast_ctx)
             task = Function.create_task(
                 func_call(func, func_name, new_ast_ctx, *args, **kwargs), ast_ctx=new_ast_ctx
             )
