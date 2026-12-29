@@ -125,7 +125,7 @@ def time_trigger(*time_spec: str, kwargs: dict | None = None) -> Callable[..., A
     ...
 
 
-def task_unique(name: str, kill_me: bool = False) -> Callable[..., Any]:
+def task_unique(name: str, /, *, kill_me: bool = False) -> Callable[..., Any]:
     """Ensure only one running instance of the decorated task.
 
     Args:
@@ -204,6 +204,8 @@ def webhook_trigger(
 def webhook_handler(
     webhook_id: str,
     str_expr: str | None = None,
+    /,
+    *,
     local_only: bool = True,
     methods: set[WebhookMethod] | list[WebhookMethod] = {"POST", "PUT"},
     timeout: int | float = 10.0,
