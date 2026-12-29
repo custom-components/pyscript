@@ -351,9 +351,10 @@ class State:
         if not exists and default_value is not None:
             cls.set(var_name, default_value, default_attributes)
         elif exists and default_attributes is not None:
-            # Patch the attributes with new values if necessary
+            # Add any missing default attributes after the current ones, keeping their order
             current = cls.hass.states.get(var_name)
-            cls.set(var_name, current.state, {**default_attributes, **current.attributes})
+            missing = {k: v for k, v in default_attributes.items() if k not in current.attributes}
+            cls.set(var_name, current.state, {**current.attributes, **missing})
 
     @classmethod
     def exist(cls, var_name):

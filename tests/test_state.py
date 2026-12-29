@@ -170,6 +170,19 @@ async def test_setattr_named_like_set_parameter(hass, attr):
     assert state.attributes == {"other": 1, attr: 5}
 
 
+@pytest.mark.asyncio
+async def test_assign_attribute_named_like_set_parameter(pyscript):
+    """Assigning an attribute named like a parameter of State.set() in a script sets the attribute."""
+    pyscript.hass.states.async_set("pyscript.assign_names", "on", {"other": 1})
+    await pyscript.start("""
+pyscript.assign_names.value = 5
+pyscript.assign_names.new_attributes = 6
+""")
+    state = pyscript.hass.states.get("pyscript.assign_names")
+    assert state.state == "on"
+    assert state.attributes == {"other": 1, "value": 5, "new_attributes": 6}
+
+
 def test_state_val_conversions():
     """Test helper conversion methods exposed on StateVal."""
     float_state = StateVal(HassState("test.float", "123.45"))
