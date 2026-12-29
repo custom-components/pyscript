@@ -430,15 +430,20 @@ multiple ``@state_trigger`` decorators.
 
 Optional arguments are:
 
-``state_check_now=False``
-  If set, the ``@state_trigger`` expression is evaluated immediately when the trigger function
-  is defined (typically at startup), and the trigger occurs if the expression evaluates
-  to ``True`` or non-zero. Normally the expression is only evaluated when a state variable
-  changes, and not when the trigger function is first defined. This option is the same as
-  in the ``task.wait_until`` function, except the default value is ``True`` in that case.
-  Note that if you specify ``state_check_now=True``, entries in ``state_trigger`` that are
-  plain state variable names (which mean trigger on any change) are ignored during the initial
-  check - only expressions are checked.
+``state_check_now``
+  Controls whether an expression that's already true can trigger immediately. Suppose the
+  expression is ``"cover.garage_door == 'closed'"``, and the door is already closed.
+
+  - With the ``@state_trigger`` decorator, the default is ``False``. The function runs the
+    next time the door closes. With ``state_check_now=True``, it also runs if the door
+    is already closed when the trigger starts (typically at startup).
+  - With ``task.wait_until(state_trigger(...))`` or ``state_trigger(...).wait_until()``, the default
+    is ``True``. Each wait checks the current state and returns immediately if the door is already
+    closed. Set ``state_check_now=False`` on ``state_trigger(...)`` to wait for the door to close again.
+
+  The initial check applies only to expressions. A plain state variable name such as
+  ``"cover.garage_door"`` always waits for a change. Any ``state_hold`` also applies to an
+  initial match.
 
 ``state_hold=None``
   A numeric duration in seconds that delays executing the trigger function for this amount of time.
@@ -496,7 +501,9 @@ Optional arguments are:
 
      @state_trigger("True", watch=["sensor.my_sensor.last_updated"])
 
-Here's a summary of the trigger behavior with these parameter settings:
+The table summarizes the behavior of the ``@state_trigger`` decorator. If you call ``wait_until()``
+instead (see `Task Waiting <#task-waiting>`__), ``state_check_now`` defaults to ``True``, and
+"trigger at start?" means at the start of each wait.
 
 =================== ==================== ================= ========================
 ``state_check_now`` ``state_hold_false`` trigger at start? trigger on state change?
@@ -627,8 +634,9 @@ and all those values (including optional ones you specify with the ``kwargs`` ar
 to use if you have multiple decorators, since each one passes different variables into the function
 (although all of them set ``trigger_type``).
 
-If ``state_check_now`` is set to ``True`` and the trigger occurs during its immediate check, since
-there is no underlying state variable change, the trigger function is called with only this argument:
+If ``state_check_now=True`` and the initial check triggers the function, there is no state
+change to report. The function receives ``trigger_type`` and any extra arguments you supplied
+via ``kwargs``. With no extra arguments, it receives:
 
 .. code:: python
 
@@ -636,9 +644,8 @@ there is no underlying state variable change, the trigger function is called wit
        "trigger_type": "state",
    }
 
-If the trigger function uses ``var_name==None`` as a keyword argument, it can check if it is ``None``
-to determine whether it was called immediately or not. Similarly, if it uses the ``kwargs``
-form, if can check if ``var_name`` is in ``kwargs``.
+To detect an initial match, define the function with ``var_name=None`` and check whether
+``var_name is None``. If the function takes ``**kwargs``, check whether ``"var_name" not in kwargs``.
 
 If ``state_hold`` is specified, the arguments to the trigger function reflect the variable change
 that cause the first trigger, not any subsequent ones during the ``state_hold`` period. Also, if
@@ -1868,100 +1875,117 @@ equivalent function decorator form.
 Task waiting
 ~~~~~~~~~~~~
 
-``task.wait_until(**kwargs)``
-  allows functions to wait for events, using identical syntax to the decorators. This can be
-  helpful if at some point during execution of some logic you want to wait for some additional
-  triggers. It returns as soon as one of the triggers occurs, or after ``timeout``.
+A function can wait for a trigger, for example until the garage door is closed.
 
-It takes the following keyword arguments (all are optional):
+.. code:: python
 
-- ``state_trigger=None`` can be set to a string just like ``@state_trigger``, or it can be
-  a list of strings that are logically "or"ed together.
-- ``time_trigger=None`` can be set to a string or list of strings with
-  datetime specifications, just like ``@time_trigger``.
-- ``event_trigger=None`` can be set to a string or list of two strings, just like
-  ``@event_trigger``. The first string is the name of the event, and the second string
-  (when the setting is a two-element list) is an expression based on the event parameters.
-- ``mqtt_trigger=None`` can be set to a string or list of two strings, just like
-  ``@mqtt_trigger``. The first string is the MQTT topic, and the second string
-  (when the setting is a two-element list) is an expression based on the message variables.
-- ``encoding="utf-8"`` is used with ``mqtt_trigger`` to specify the payload decoding encoding.
-- ``webhook_trigger=None`` can be set to a string or list of two strings, just like ``@webhook_trigger``. The first string is the webhook id, and the second string (when the setting is a two-element list) is an expression based on the message variables.
-- ``local_only=True`` is used with ``webhook_trigger`` to specify whether to only allow
-  local webhooks.
-- ``methods={"POST", "PUT"}`` is used with ``webhook_trigger`` to specify allowed webhook
-  request methods.
-- ``timeout=None`` an overall timeout in seconds, which can be floating point.
-  ``timeout=0`` returns without waiting, after the initial check of ``state_trigger``.
-- ``state_check_now=True`` if set, ``task.wait_until()`` checks any ``state_trigger``
-  immediately to see if it is already ``True``, and will return immediately if so. If
-  ``state_check_now=False``, ``task.wait_until()`` waits until a state variable change occurs,
-  before checking the expression. Using ``True`` is safer to help avoid race conditions, although
-  ``False`` makes ``task.wait_until()`` behave like ``@state_trigger``, which by default doesn't check
-  at startup. However, if you use the default of ``True``, and your function will call
-  ``task.wait_until()`` again, it's recommended you set that state variable to some other value
-  immediately after ``task.wait_until()`` returns. Otherwise the next call will also return
-  immediately. Note that entries in ``state_trigger`` that are plain state variable names
-  (which mean trigger on any change) are ignored during this initial check; only expressions
-  are evaluated.
-- ``state_hold=None`` is an optional numeric duration is seconds. If specified, any ``state_trigger``
-  delays returning for this amount of time. If the state trigger expression changes to ``False``
-  during that time, the trigger is canceled and a wait for a new trigger begins. If the state
-  trigger expression changes, but is still ``True`` then the ``state_hold`` time is not
-  restarted - ``task.wait_until()`` will return that number of seconds after the first state
-  trigger (unless a different trigger type or a ``timeout`` occurs first). This setting also
-  applies to the initial check when ``state_check_now=True``.
-- ``state_hold_false=None`` requires the expression evaluate to ``False`` for this duration in seconds
-  before a subsequent state trigger occurs. The default value of ``None`` means that the trigger can
-  occur without the trigger expression having to be ``False``. A value of ``0`` requires the
-  expression become ``False`` before the trigger, but with no minimum time in that state.
-  When ``state_hold_false`` is set, the state trigger expression is evaluated immediately. If ``False``
-  the ``state_hold_false`` period begins. If ``True``, a wait for the next ``False`` value begins.
-  If ``state_check_now`` is also set, ``task.wait_until()`` will still return immediately if the
-  expression is initially ``True``.
+   state_trigger("cover.garage_door == 'closed'").wait_until()
 
-The older keyword names ``webhook_local_only``, ``webhook_methods`` and
-``mqtt_trigger_encoding`` are still accepted as aliases, so scripts written for previous releases
-keep working.
+Calling a trigger decorator without ``@`` creates a trigger you can wait on. Its ``wait_until()``
+method pauses the current function until the trigger fires. Other functions and triggers keep
+running. If the garage door is already closed, the call returns immediately.
 
-When a trigger occurs, the return value is a ``dict`` containing the same keyword values that are
-passed into the function when the corresponding decorator trigger occurs. There will always be a key
-``trigger_type`` that will be set to:
+A wait at the top level of a file delays loading that file and the files that follow it.
 
-- ``"state"``, ``"time"`` or ``"event"`` when each of those triggers occur.
-- ``"timeout"`` if there is a timeout after ``timeout`` seconds (the ``dict`` has no other values)
-- ``"none"`` if ``time_trigger`` has no future next time that satisfies the trigger condition
-  (e.g., a ``range`` or ``once`` is now in the past), even with other triggers or a ``timeout``.
-
-In the special case that ``state_check_now=True`` and ``task.wait_until()`` returns immediately, the
-other return variables that capture the variable name and value that just caused the trigger are not
-included in the ``dict`` - it will just contain ``trigger_type="state"``.
-
-Here's an example. Whenever a door is opened, we want to do something if the door closes within 30
-seconds. If a timeout of more than 30 seconds elapses (i.e., the door is still open), we want to do
-some other action. We use a decorator trigger when the door is opened, and we use
-``task.wait_until`` to wait for either the door to close, or a timeout of 30 seconds to elapse. The
-return value tells which of the two events happened:
+You can also specify a timeout in seconds. For example, this function logs a warning if the
+rear door stays open for 30 seconds.
 
 .. code:: python
 
    @state_trigger("security.rear_door == 'open'")
    def rear_door_open_too_long():
-       """send alert if door is open for more than 30 seconds"""
-       trig_info = task.wait_until(
-                       state_trigger="security.rear_door == 'closed'",
-                       timeout=30
-                   )
+       trig_info = state_trigger("security.rear_door == 'closed'").wait_until(30)
        if trig_info["trigger_type"] == "timeout":
-           # 30 seconds elapsed without the door closing; do some actions
-           pass
-       else:
-           # the door closed within 30 seconds; do some other actions
-           pass
+           log.warning("The rear door has been open for 30 seconds")
 
-``task.wait_until()`` is logically equivalent to using the corresponding decorators, with some
-important differences. Consider these two alternatives, which each run some code whenever there is
-an event ``test_event3`` with parameters ``args == 20`` and ``arg2 == 30``:
+You can pass ``timeout`` to ``trigger.wait_until()`` by position or by name.
+``trigger.wait_until(30)`` does the same as ``task.wait_until(trigger, timeout=30)``.
+To wait for the first of several triggers to fire, pass them to ``task.wait_until()``.
+
+``task.wait_until(*triggers, timeout=None)``
+  Pauses the current function until a trigger fires or the timeout expires. Returns a ``dict``
+  describing the result. When the wait ends, the call stops monitoring all its triggers.
+
+Create a trigger by calling ``state_trigger()``, ``time_trigger()``, ``event_trigger()``,
+``mqtt_trigger()`` or ``webhook_trigger()`` with the same arguments as the corresponding decorator.
+
+Pass triggers as positional arguments to ``task.wait_until()``. The optional ``timeout`` is
+keyword-only and accepts fractional seconds. Without it, the wait has no time limit.
+
+.. code:: python
+
+   trig_info = task.wait_until(
+       state_trigger("cover.garage_door == 'closed'", state_hold=5),
+       event_trigger("garage_override"),
+       timeout=60,
+   )
+   if trig_info["trigger_type"] == "state":
+       log.info("The garage door is closed")
+   elif trig_info["trigger_type"] == "event":
+       log.info("Someone overrode the wait")
+   else:
+       log.info("Timed out waiting for the garage door to close")
+
+``state_trigger()`` options work as in ``@state_trigger``, except that ``state_check_now`` defaults
+to ``True``. Each call checks the expression immediately, so repeated calls can return immediately
+while the expression remains true. In the example above, if the door is already closed, it still has
+to stay closed for 5 seconds. Set ``state_check_now=False`` to wait for a state change first.
+A plain state variable name always waits for a change. With ``timeout=0``, the call only does this
+initial check and returns without waiting.
+
+Creating a trigger doesn't start the wait. You can store it in a variable and pass it to
+``task.wait_until()`` any number of times. Multiple tasks can wait on the same trigger
+independently.
+
+This example waits for the doorbell to ring, then waits up to 10 seconds for a second ring, and
+starts over.
+
+.. code:: python
+
+   @time_trigger("startup")
+   def watch_doorbell():
+       task.unique("watch_doorbell")  # after a reload, stop the previous loop
+       ring = event_trigger("doorbell_pressed")
+       while True:
+           task.wait_until(ring)
+           second_ring = task.wait_until(ring, timeout=10)
+           if second_ring["trigger_type"] == "event":
+               log.info("The doorbell rang twice")
+           elif second_ring["trigger_type"] == "timeout":
+               log.info("The doorbell didn't ring again within 10 seconds")
+
+Events that occur between the waits are missed.
+
+To tell apart triggers of the same type, give each one its own ``kwargs``. The result includes the
+values from the trigger that fired.
+
+.. code:: python
+
+   trig_info = task.wait_until(
+       state_trigger("binary_sensor.front_door == 'on'", kwargs={"door": "front"}),
+       state_trigger("binary_sensor.back_door == 'on'", kwargs={"door": "back"}),
+       timeout=60,
+   )
+   if trig_info["trigger_type"] == "state":
+       log.info(f"The {trig_info['door']} door is open")
+
+``task.wait_until()`` and ``trigger.wait_until()`` return a ``dict`` with a ``trigger_type`` key.
+
+- When a trigger fires, ``trigger_type`` is ``"state"``, ``"time"``, ``"event"``, ``"mqtt"`` or
+  ``"webhook"``. The result includes the keyword arguments that the corresponding decorator
+  would pass to a function.
+- ``"timeout"`` means the timeout expired. The result contains only ``trigger_type``.
+- ``"none"`` is returned by ``task.wait_until()`` with no arguments. A ``time_trigger()``
+  with no future match, such as a ``once()`` time in the past, can also return ``"none"``
+  even when other triggers or a timeout are present.
+
+If a state trigger fires during the initial check, the result contains ``trigger_type="state"``
+and any supplied ``kwargs``. There was no state change, so ``var_name``, ``value`` and ``old_value``
+are omitted.
+
+Use a decorator when you need to handle every matching event. For example, this function runs
+in a new task for each ``test_event3`` with ``arg1 == 20`` and ``arg2 == 30``, even if a previous
+call is still sleeping.
 
 .. code:: python
 
@@ -1971,39 +1995,49 @@ an event ``test_event3`` with parameters ``args == 20`` and ``arg2 == 30``:
        task.sleep(5)
        # do some more things
 
-versus:
+A loop using ``task.wait_until()`` listens only while the call is active. This loop misses
+events during the five-second sleep. Even without the sleep, an event can arrive between
+two calls.
 
 .. code:: python
 
    @time_trigger    # empty @time_trigger means run the function on startup
    def wait_for_then_process_test_event3():
-       while 1:
-           trig_info = task.wait_until(
-                           event_trigger=["test_event3", "arg1 == 20 and arg2 == 30"]
-                       )
+       trigger = event_trigger("test_event3", "arg1 == 20 and arg2 == 30")
+       while True:
+           task.wait_until(trigger)
            # do some things, including waiting a while
            task.sleep(5)
-           # do some more things
 
-Logically they are the similar, but the important differences are:
+By default, state triggers check the current state when the wait begins, which helps avoid missing
+a condition that is still true.
 
-- ``task.wait_until()`` only looks for the trigger conditions when it is called, and it stops
-  monitoring them as soon as it returns. That means the trigger (especially an event trigger) could
-  occur before or after ``task.wait_until()`` is called, and you will miss the event. In contrast,
-  the decorator triggers monitor the trigger conditions continuously, so they will not miss state
-  changes or events once they are initialized. The reason for the ``state_check_now`` argument, and
-  its default value of ``True`` is to help avoid this race condition for state triggers. Time
-  triggers should generally be safe.
+Legacy keyword arguments
+++++++++++++++++++++++++
 
-- The decorators run each trigger function as a new independent task, and don't wait for it to
-  finish. So a function will be run for every matching event. In contrast, if your code runs for a
-  while before calling ``task.wait_until()`` again (e.g., ``task.sleep()`` or any code), or even if
-  there is no other code in the ``while`` loop, some events or state changes of interest will be
-  potentially missed.
+Existing scripts can still pass triggers as keyword arguments to ``task.wait_until()``.
+For new code, use the positional trigger objects shown above. The two forms cannot be mixed
+in the same call.
 
-Summary: use trigger decorators whenever you can. Be especially cautious using ``task.wait_until()``
-to wait for events; you must make sure your logic is robust to missing events that happen before or
-after ``task.wait_until()`` runs.
+.. code:: python
+
+   trig_info = task.wait_until(state_trigger="cover.garage_door == 'closed'", timeout=60)
+
+In the keyword form, pass a single trigger argument as a string or multiple arguments as a
+list. Options go directly on ``task.wait_until()`` and apply to every trigger that accepts them.
+
+- ``state_trigger`` accepts one or more expressions. Any matching expression can trigger the wait.
+  The options ``state_check_now=True``, ``state_hold=None`` and ``state_hold_false=None`` work as
+  described above.
+- ``time_trigger`` accepts one or more time specifications.
+- ``event_trigger`` accepts an event name and an optional expression over the event parameters.
+- ``mqtt_trigger`` accepts a topic and an optional expression over the message variables.
+  The payload encoding defaults to ``encoding="utf-8"``.
+- ``webhook_trigger`` accepts a webhook ID and an optional expression over the request variables.
+  The defaults are ``local_only=True`` and ``methods={"POST", "PUT"}``.
+
+The older names ``webhook_local_only``, ``webhook_methods`` and ``mqtt_trigger_encoding`` are still
+accepted as aliases for ``local_only``, ``methods`` and ``encoding``, respectively.
 
 Global Context
 ^^^^^^^^^^^^^^
