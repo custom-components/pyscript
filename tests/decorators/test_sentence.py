@@ -599,7 +599,7 @@ def voice_hello():
 @pytest.mark.asyncio
 async def test_sentence_trigger_stop_before_validation():
     """An uninitialized trigger can be stopped safely."""
-    await sentence_decorator.SentenceTriggerDecorator([], {}).stop()
+    await sentence_decorator.SentenceTriggerDecorator(None).stop()
 
 
 @pytest.mark.asyncio

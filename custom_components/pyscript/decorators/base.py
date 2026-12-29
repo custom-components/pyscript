@@ -12,7 +12,7 @@ import voluptuous as vol
 from ..decorator import FunctionDecoratorManager
 from ..decorator_abc import CallResultHandlerDecorator, Decorator, DispatchData
 from ..eval import AstEval
-from ..source import Source, StringSource
+from ..source import StringSource
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,13 +61,8 @@ class ExpressionDecorator(Decorator, ABC):
             dec_name = "@" + dec_name + "()"
 
         text = strip_trigger_expr(expression)
-        if self.ast_source is None:
-            source = Source(dec_name, text)
-            global_ctx = self.dm.ast_ctx.global_ctx
-        else:
-            source = StringSource.from_code(dec_name, text, origin=self.ast_source)
-            global_ctx = self.global_ctx
-        self._ast_expression = AstEval(global_ctx, source, name=self.dm.name)
+        source = StringSource.from_code(dec_name, text, origin=self.spec.ast_source)
+        self._ast_expression = AstEval(self.spec.global_ctx, source, name=self.dm.name)
         self._ast_expression.owner_global_ctx = self.dm.ast_ctx.owner_global_ctx
         self._ast_expression.parse(mode="eval")
 

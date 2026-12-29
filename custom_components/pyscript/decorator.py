@@ -16,6 +16,7 @@ from .decorator_abc import (
     Decorator,
     DecoratorManager,
     DecoratorManagerStatus,
+    DecoratorSpec,
     DispatchData,
     TriggerHandlerDecorator,
     WaitUntilDecorator,
@@ -108,9 +109,8 @@ class DecoratorRegistry:
                 args = []
                 kwargs = {}
 
-            decorator = know_decorator(args, kwargs)
-            decorator.set_origin(ast_ctx, dec_expr)
-            return decorator
+            spec = DecoratorSpec.from_ast(ast_ctx, know_decorator, args, kwargs, node=dec_expr)
+            return spec.create_decorator()
 
         return None
 
@@ -168,9 +168,8 @@ class DecoratorRegistry:
                 if key in kwargs:
                     dec_kwargs[key] = kwargs[key]
                     found_args.add(key)
-            dec = dec_class(dec_args, dec_kwargs)
-            dec.set_origin(ast_ctx)
-            dm.add(dec)
+            spec = DecoratorSpec.from_ast(ast_ctx, dec_class, dec_args, dec_kwargs)
+            dm.add(spec.create_decorator())
 
         unknown_args = set(kwargs.keys()).difference(found_args)
         if unknown_args:

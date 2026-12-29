@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import datetime as dt
 from enum import StrEnum
 import logging
-from typing import TYPE_CHECKING, Any, ClassVar, final
+from typing import TYPE_CHECKING, Any, ClassVar, Self, final
 
 import voluptuous as vol
 
@@ -56,6 +56,49 @@ class DispatchData:
     call_task: asyncio.Task | None = field(default=None, kw_only=True)
 
 
+@dataclass(slots=True, repr=False, eq=False)
+class DecoratorSpec:
+    """A decorator as written in a script: its class, arguments and place."""
+
+    dec_class: type[Decorator]
+    args: list[Any]
+    kwargs: dict[str, Any]
+    # for error locations; None if not written as a decorator, eg, in task.wait_until()
+    ast_node: ast.expr | None
+    # the code that has the decorator and its globals, which can be a module's
+    ast_source: Source
+    global_ctx: GlobalContext
+
+    @classmethod
+    def from_ast(
+        cls,
+        ast_ctx: AstEval,
+        dec_class: type[Decorator],
+        args: list[Any],
+        kwargs: dict[str, Any],
+        *,
+        node: ast.expr | None = None,
+    ) -> Self:
+        """Return the decorator written at node, in the code that ast_ctx runs now."""
+        return cls(
+            dec_class=dec_class,
+            args=args,
+            kwargs=kwargs,
+            ast_node=node,
+            ast_source=ast_ctx.current_source,
+            global_ctx=ast_ctx.global_ctx,
+        )
+
+    def create_decorator(self) -> Decorator:
+        """Return a new decorator, for a function or for one wait."""
+        return self.dec_class(self)
+
+    def __repr__(self) -> str:
+        """Represent it as the call that made it."""
+        parts = [repr(arg) for arg in self.args] + [f"{key}={value!r}" for key, value in self.kwargs.items()]
+        return f"{self.dec_class.name}({', '.join(parts)})"
+
+
 class Decorator(ABC):
     """Generic decorator abstraction."""
 
@@ -68,30 +111,15 @@ class Decorator(ABC):
 
     # instance attributes
     dm: DecoratorManager
-    raw_args: list[Any]
-    raw_kwargs: dict[str, Any]
-
     args: list[Any]
     kwargs: dict[str, Any]
-    # the global context where the decorator is written
-    global_ctx: GlobalContext
-    # the decorator in the script, for error locations; None if not created from source (eg: task.wait_until)
-    ast_node: ast.AST | None = None
-    # the code that has ast_node, which can be a module's: modules decorate functions for scripts too;
-    # None, like ast_node, if the decorator isn't created from source
-    ast_source: Source | None = None
+    # the argument in the script that validate() rejected, if its error is about one
+    invalid_arg: ast.AST | None = None
 
     @final
-    def __init__(self, raw_args: list[Any], raw_kwargs: dict[str, Any]) -> None:
-        """Initialize the decorator definition."""
-        self.raw_args = raw_args
-        self.raw_kwargs = raw_kwargs
-
-    def set_origin(self, ast_ctx: AstEval, node: ast.AST | None = None) -> None:
-        """Remember where the decorator is written: the code that ast_ctx runs now."""
-        self.ast_node = node
-        self.ast_source = ast_ctx.current_source
-        self.global_ctx = ast_ctx.global_ctx
+    def __init__(self, spec: DecoratorSpec) -> None:
+        """Initialize the decorator from what is written in the script."""
+        self.spec = spec
 
     async def validate(self) -> None:
         """Validate the arguments."""
@@ -99,21 +127,20 @@ class Decorator(ABC):
         _LOGGER.debug("Validating %s", self.name)
 
         try:
-            self.args = self.args_schema(self.raw_args)
-            self.kwargs = self.kwargs_schema(self.raw_kwargs)
+            self.args = self.args_schema(self.spec.args)
+            self.kwargs = self.kwargs_schema(self.spec.kwargs)
         except vol.Invalid as err:
             # point the error at the argument it is about, if there is one
-            arg = self._arg_node(err.path)
-            self.ast_node = arg or self.ast_node
+            self.invalid_arg = arg = self._arg_node(err.path)
             # the underline shows which argument it is; a longer path still says where in it
             msg = err.msg if arg is not None and len(err.path) == 1 else str(err)
             raise TypeError(f"@{self.name}: {msg}") from None
 
     def _arg_node(self, path: list) -> ast.AST | None:
         """Return the argument at the start of path (index or keyword) in the decorator call, if written there."""
-        if not path or not isinstance(self.ast_node, ast.Call):
+        if not path or not isinstance(self.spec.ast_node, ast.Call):
             return None
-        key, call = path[0], self.ast_node
+        key, call = path[0], self.spec.ast_node
         if isinstance(key, str):
             return next((kw for kw in call.keywords if kw.arg == key), None)
         if not isinstance(key, int) or any(isinstance(arg, ast.Starred) for arg in call.args[: key + 1]):
@@ -128,12 +155,7 @@ class Decorator(ABC):
 
     def __repr__(self):
         """Represent the decorator as a string with the decorator name and arguments."""
-        parts = []
-        if self.raw_args is not None:
-            parts.append(",".join(map(str, self.raw_args)))
-        if self.raw_kwargs is not None:
-            parts += [f"{k}={v!r}" for k, v in self.raw_kwargs.items()]
-        return f"@{self.name}({', '.join(parts)})"
+        return f"@{self.spec!r}"
 
 
 class DecoratorManager(ABC):
@@ -216,7 +238,8 @@ class DecoratorManager(ABC):
             return await coro
         except Exception as exc:
             # the traceback names the frame after the decorated function
-            self.ast_ctx.raise_at(decorator.ast_node, exc, decorator.ast_source, self.func_name)
+            node = decorator.invalid_arg or decorator.spec.ast_node
+            self.ast_ctx.raise_at(node, exc, decorator.spec.ast_source, self.func_name)
 
     async def _stop_decorator(self, decorator: Decorator) -> None:
         try:
