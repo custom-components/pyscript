@@ -228,6 +228,14 @@ timerTriggerNextTests = [
     [["once(15:00 - 48h)"], [dt(2019, 9, 1, 15, 0, 0, 0), dt(2019, 9, 2, 15, 0, 0, 0)]],
     [["once(11:00 + 2d)"], [dt(2019, 9, 2, 11, 0, 0, 0), dt(2019, 9, 3, 11, 0, 0, 0)]],
     [["once(11:00 - 48h)"], [dt(2019, 9, 2, 11, 0, 0, 0), dt(2019, 9, 3, 11, 0, 0, 0)]],
+    # an offset can move sunrise or sunset to another day, and they aren't exactly 24 hours apart
+    [["once(sunrise + 18h)"], [dt(2019, 9, 2, 0, 37, 58, 0), dt(2019, 9, 3, 0, 38, 49, 0)]],
+    [["once(sunset - 20h)"], [dt(2019, 9, 1, 23, 35, 53, 0), dt(2019, 9, 2, 23, 34, 23, 0)]],
+    # the run at 0:36 is just before the one at sunset + 5h, which must not be skipped
+    [
+        ["once(0:36)", "once(sunset + 5h)"],
+        [dt(2019, 9, 2, 0, 36, 0, 0), dt(2019, 9, 2, 0, 37, 23, 0), dt(2019, 9, 3, 0, 35, 53, 0)],
+    ],
     [["once(13:00:0.09)"], [dt(2019, 9, 2, 13, 0, 0, 90000)]],
     [["once(9:00)"], [dt(2019, 9, 2, 9, 0, 0, 0)]],
     [["once(wed 9:00)"], [dt(2019, 9, 4, 9, 0, 0, 0)]],
