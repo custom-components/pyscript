@@ -840,6 +840,10 @@ continues to be at the specific time of day according to the ``cron()`` specific
 if the ``cron()`` specification is ``"0 18 * * *"`` (6:00pm every day), the triggers will occur at
 6:00pm every day, even when the time changes from summer to winter or vice versa.
 
+``once()`` with a time of day does the same as ``cron()``: ``once(18:00)`` triggers at 6:00pm local
+time every day.  An offset from ``now`` is always the same duration, so ``once(now + 20h)`` triggers 20
+hours after startup, even when the time changes in between.
+
 This can create some surprising behavior when the ``cron()`` specification is for a time that lands
 in the middle of the repeated or skipped hour when daylight saving time changes.  For example, if
 the ``cron()`` specification is ``"1 1-4 * * *"`` (1:01am, 2:01am, 3:01am, 4:01am every day), when

@@ -275,6 +275,54 @@ class TrigTime:
         _LOGGER.warning("'%s' has no time in the next years", date_time_str)
         return None
 
+    @staticmethod
+    def time_between(start, end):
+        """Return the time that really passes between two naive local times, also across a DST change."""
+        # datetime doesn't correctly subtract datetimes in different timezones, so do that in UTC.
+        # See https://blog.ganssle.io/articles/2018/02/aware-datetime-arithmetic.html.
+        return dt_util.as_local(end).astimezone(dt_util.UTC) - dt_util.as_local(start).astimezone(
+            dt_util.UTC
+        )
+
+    @classmethod
+    async def next_once(cls, date_time_str, now, startup_time):
+        """Return the next time of a once(), or None if there is none."""
+        zero = dt.timedelta(0)
+        if date_time_str.lower().startswith("now"):
+            #
+            # An offset from now is a duration, so count it in UTC. The result can be in the hour that
+            # comes twice; its fold says which of the two it is.
+            #
+            this_t, _ = await cls.parse_date_time(date_time_str, 0, now, startup_time)
+            startup_utc = dt_util.as_local(startup_time).astimezone(dt_util.UTC)
+            this_t = dt_util.as_local(startup_utc + (this_t - startup_time)).replace(tzinfo=None)
+            startup = now == this_t == startup_time
+            return this_t if startup or cls.time_between(now, this_t) > zero else None
+
+        after = now
+        while True:
+            if YEARLESS_DATE_RE.match(date_time_str):
+                this_t = await cls.next_yearly(date_time_str, after, startup_time)
+            else:
+                this_t, _ = await cls.parse_date_time(date_time_str, 0, after, startup_time)
+                day_offset = (after - this_t).days + 1
+                if day_offset != 0 and this_t != startup_time:
+                    #
+                    # Try a day offset (won't make a difference if spec has full date)
+                    #
+                    this_t, _ = await cls.parse_date_time(date_time_str, day_offset, after, startup_time)
+            if this_t is None or after == this_t == startup_time:
+                return this_t
+            if this_t <= after:
+                return None
+            if cls.time_between(now, this_t) > zero:
+                return this_t
+            #
+            # The clocks went back, and now is in the hour that comes twice. this_t already came the
+            # first time, and like cron(), once() only uses that one. So look for the next one after it.
+            #
+            after = this_t + dt.timedelta(microseconds=1)
+
     @classmethod
     async def timer_trigger_next(cls, time_spec, now, startup_time):
         """Return the next trigger time based on the given time and time specification."""
@@ -292,49 +340,32 @@ class TrigTime:
                     continue
 
                 #
-                # Handling DST changes is tricky; all times in pyscript are naive (no timezone).  This is the
-                # one part of the code where we do check timezones, in case now and next_time bracket a DST
-                # change.  We return next_time as the local time of the next trigger according to the cron
-                # spec, and next_time_adj is potentially adjusted so that (next_time_adj - now) is the correct
-                # timedelta to wait (eg: if cron is a daily trigger at 6am, next_time will always be 6am
-                # tomorrow, and next_time_adj will also by 6am, except on the day of a DST change, when it
-                # will be 5am or 7am, such that (next_time_adj - now) is 23 hours or 25 hours.
+                # Handling DST changes is tricky; all times in pyscript are naive (no timezone).  Here and for
+                # once() we do check timezones, in case now and next_time bracket a DST change.  We return
+                # next_time as the local time of the next trigger according to the cron spec, and next_time_adj
+                # is potentially adjusted so that (next_time_adj - now) is the correct timedelta to wait (eg: if
+                # cron is a daily trigger at 6am, next_time will always be 6am tomorrow, and next_time_adj will
+                # also be 6am, except on the day of a DST change, when it will be 5am or 7am, such that
+                # (next_time_adj - now) is 23 hours or 25 hours.
                 #
                 # We might have to fetch multiple croniter times, in case (next_time_adj - now) is non-positive
                 # after a DST change.
-                #
-                # Also, datetime doesn't correctly subtract datetimes in different timezones, so we need to compute
-                # the different in UTC.  See https://blog.ganssle.io/articles/2018/02/aware-datetime-arithmetic.html.
                 #
                 cron_iter = croniter(cron_match.group("cron_expr"), now, dt.datetime)
                 delta = None
                 while delta is None or delta.total_seconds() <= 0:
                     val = cron_iter.get_next()
-                    delta = dt_util.as_local(val).astimezone(dt_util.UTC) - dt_util.as_local(now).astimezone(
-                        dt_util.UTC
-                    )
+                    delta = cls.time_between(now, val)
 
                 if next_time is None or val < next_time:
                     next_time = val
                     next_time_adj = now + delta
 
             elif len(match1) == 3:
-                date_time_str = match1[1].strip()
-                if YEARLESS_DATE_RE.match(date_time_str):
-                    this_t = await cls.next_yearly(date_time_str, now, startup_time)
-                else:
-                    this_t, _ = await cls.parse_date_time(date_time_str, 0, now, startup_time)
-                    day_offset = (now - this_t).days + 1
-                    if day_offset != 0 and this_t != startup_time:
-                        #
-                        # Try a day offset (won't make a difference if spec has full date)
-                        #
-                        this_t, _ = await cls.parse_date_time(date_time_str, day_offset, now, startup_time)
-                if this_t is None:
-                    continue
-                startup = now == this_t and now == startup_time
-                if (now < this_t or startup) and (next_time is None or this_t < next_time):
-                    next_time_adj = next_time = this_t
+                this_t = await cls.next_once(match1[1].strip(), now, startup_time)
+                if this_t is not None and (next_time is None or this_t < next_time):
+                    next_time = this_t
+                    next_time_adj = now + cls.time_between(now, this_t)
 
             elif len(match2) == 5:
                 start_str, period_str = match2[1].strip(), match2[2].strip()
