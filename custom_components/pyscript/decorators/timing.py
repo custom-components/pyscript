@@ -302,9 +302,9 @@ class TrigTime:
         after = now
         while True:
             if YEARLESS_DATE_RE.match(date_time_str):
-                this_t = await cls.next_yearly(date_time_str, after, startup_time)
+                this_t, fixed_date = await cls.next_yearly(date_time_str, after, startup_time), True
             else:
-                this_t, _ = await cls.parse_date_time(date_time_str, 0, after, startup_time)
+                this_t, fixed_date = await cls.parse_date_time(date_time_str, 0, after, startup_time)
                 day_offset = (after - this_t).days + 1
                 if day_offset != 0 and this_t != startup_time:
                     #
@@ -319,7 +319,12 @@ class TrigTime:
                 return this_t
             #
             # The clocks went back, and now is in the hour that comes twice. this_t already came the
-            # first time, and like cron(), once() only uses that one. So look for the next one after it.
+            # first time. With a date, the second time is the only one left, so use that.
+            #
+            if fixed_date:
+                return this_t.replace(fold=1)
+            #
+            # Without a date, once() only uses the first one, like cron(). So look for the next one after it.
             #
             after = this_t + dt.timedelta(microseconds=1)
 

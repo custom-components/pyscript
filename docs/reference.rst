@@ -842,7 +842,9 @@ if the ``cron()`` specification is ``"0 18 * * *"`` (6:00pm every day), the trig
 
 ``once()`` with a time of day does the same as ``cron()``: ``once(18:00)`` triggers at 6:00pm local
 time every day.  An offset from ``now`` is always the same duration, so ``once(now + 20h)`` triggers 20
-hours after startup, even when the time changes in between.
+hours after startup, even when the time changes in between.  If ``once()`` has a date, and its
+time comes twice that day, it uses the first one.  A trigger that is set after the clocks went back,
+when the first one has passed, uses the second one.
 
 This can create some surprising behavior when the ``cron()`` specification is for a time that lands
 in the middle of the repeated or skipped hour when daylight saving time changes.  For example, if

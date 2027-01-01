@@ -168,6 +168,25 @@ async def test_daily_time_that_came_before_the_clocks_went_back(hass, los_angele
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "spec", ["once(2019/11/3 1:30)", "once(11/3 1:30)", "once(today 1:30)", "once(sun 1:30)"]
+)
+async def test_once_with_a_date_after_the_clocks_went_back(hass, los_angeles, monkeypatch, spec):
+    """A once() with a date that is set after the first 1:30 runs at the second one."""
+    start = dt.datetime(2019, 11, 3, 9, 10, tzinfo=dt.UTC)  # 01:10 PST
+    fired = await run_from(monkeypatch, start, spec, 1)
+    assert fired == [dt.datetime(2019, 11, 3, 9, 30, tzinfo=dt.UTC)]  # 01:30 PST
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("start", [BEFORE_CLOCKS_GO_BACK, dt.datetime(2019, 11, 3, 9, 10, tzinfo=dt.UTC)])
+async def test_once_with_a_date_that_comes_twice_runs_once(hass, los_angeles, monkeypatch, start):
+    """A once() with a full date runs at only one of the two 1:30s."""
+    fired = await run_from(monkeypatch, start, "once(2019/11/3 1:30)", 2)
+    assert len(fired) == 1
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("spec", ["cron(30 2 * * *)", "once(2:30)"])
 async def test_daily_time_that_is_skipped(hass, los_angeles, monkeypatch, spec):
     """once() treats a time that the clocks skip like cron() does."""
