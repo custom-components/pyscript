@@ -1983,6 +1983,9 @@ If a state trigger fires during the initial check, the result contains ``trigger
 and any supplied ``kwargs``. There was no state change, so ``var_name``, ``value`` and ``old_value``
 are omitted.
 
+Triggers start in the order you pass them. If more than one can end the wait immediately, the first
+one wins.
+
 Use a decorator when you need to handle every matching event. For example, this function runs
 in a new task for each ``test_event3`` with ``arg1 == 20`` and ``arg2 == 30``, even if a previous
 call is still sleeping.
@@ -2038,6 +2041,9 @@ list. Options go directly on ``task.wait_until()`` and apply to every trigger th
 
 The older names ``webhook_local_only``, ``webhook_methods`` and ``mqtt_trigger_encoding`` are still
 accepted as aliases for ``local_only``, ``methods`` and ``encoding``, respectively.
+
+When converting a call to the new form, pass ``state_trigger()`` first, as the keyword form always
+starts it first.
 
 Global Context
 ^^^^^^^^^^^^^^

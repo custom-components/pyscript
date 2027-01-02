@@ -138,7 +138,15 @@ def state_active(str_expr: str, /) -> Callable[..., Any]:
     ...
 
 
-def time_trigger(*time_spec: str, kwargs: dict | None = None) -> _Trigger:
+@overload
+def time_trigger[F: Callable[..., Any]](func: F, /) -> F: ...
+
+
+@overload
+def time_trigger(*time_spec: str, kwargs: dict | None = None) -> _Trigger: ...
+
+
+def time_trigger(*time_spec: Any, kwargs: dict | None = None) -> Any:
     """Schedule the function using time specifications.
 
     Args:
