@@ -20,6 +20,7 @@ from custom_components.pyscript.decorator import (
     DecoratorRegistry,
     FunctionDecoratorManager,
     WaitUntilDecoratorManager,
+    WaitUntilFunction,
 )
 from custom_components.pyscript.decorator_abc import (
     CallHandlerDecorator,
@@ -622,7 +623,7 @@ async def test_wait_until_rejects_unknown_arguments(hass):
     set_registry_decorators({})
 
     with pytest.raises(ValueError, match="Unknown arguments"):
-        await DecoratorRegistry.wait_until(DummyAstCtx(), unexpected=1)
+        await WaitUntilFunction(DummyAstCtx())(unexpected=1)
 
 
 @pytest.mark.asyncio
@@ -632,7 +633,7 @@ async def test_wait_until_rejects_unsupported_decorators(hass, name):
     DecoratorRegistry.init(hass)
 
     with pytest.raises(TypeError, match=rf"task.wait_until\(\) doesn't support {name}"):
-        await DecoratorRegistry.wait_until(DummyAstCtx(), **{name: "anything"})
+        await WaitUntilFunction(DummyAstCtx())(**{name: "anything"})
 
 
 class LegacyWebhookTrigger(WaitUntilDecorator):
@@ -687,6 +688,7 @@ async def test_wait_until_accepts_decorator_kwargs(hass):
     ):
         await DecoratorRegistry.wait_until(
             DummyAstCtx(),
+            None,
             webhook_trigger="wu_hook",
             local_only=False,
             methods=["GET"],
@@ -729,6 +731,7 @@ async def test_wait_until_accepts_legacy_prefixed_kwargs(hass):
     ):
         await DecoratorRegistry.wait_until(
             DummyAstCtx(),
+            None,
             webhook_trigger="wu_hook",
             webhook_local_only=False,
             webhook_methods=["GET"],
@@ -749,6 +752,7 @@ async def test_wait_until_rejects_both_spellings(hass):
     with pytest.raises(TypeError, match="multiple values"):
         await DecoratorRegistry.wait_until(
             DummyAstCtx(),
+            None,
             webhook_trigger="wu_hook",
             webhook_local_only=False,
             local_only=True,
@@ -795,6 +799,7 @@ async def test_wait_until_positional_webhook_args(hass):
     ):
         await DecoratorRegistry.wait_until(
             DummyAstCtx(),
+            None,
             "input_boolean.x",
             False,
             False,

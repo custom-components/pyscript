@@ -44,17 +44,17 @@ def func7():
     global seq_num
 
     try:
-        task.wait_until(state_trigger="z +")
+        task.wait_until(state_trigger("z +"))
     except SyntaxError as exc:
         log.error(exc)
 
     try:
-        task.wait_until(event_trigger=["event", "z+"])
+        task.wait_until(event_trigger("event", "z+"))
     except SyntaxError as exc:
         log.error(exc)
 
     try:
-        task.wait_until(state_trigger="pyscript.var1 + 1")
+        task.wait_until(state_trigger("pyscript.var1 + 1"))
     except TypeError as exc:
         log.error(exc)
 
@@ -322,12 +322,12 @@ def func1():
 async def test_wait_until_expression_error(pyscript, caplog):
     """A run-time error in a task.wait_until() expression shows the call, then the expression."""
     msg = await wait_until_error(
-        pyscript, caplog, 'task.wait_until(state_trigger="pyscript.a / 0", state_check_now=True)', TypeError
+        pyscript, caplog, 'task.wait_until(state_trigger("pyscript.a / 0", state_check_now=True))', TypeError
     )
     assert (
         """line 5, in func1
-    task.wait_until(state_trigger="pyscript.a / 0", state_check_now=True)
-    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    task.wait_until(state_trigger("pyscript.a / 0", state_check_now=True))
+                    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 """
     ) in msg
     assert (
@@ -342,11 +342,11 @@ TypeError: unsupported operand type(s) for /: 'NoneType' and 'int'
 @pytest.mark.asyncio
 async def test_wait_until_expression_syntax_error(pyscript, caplog):
     """A syntax error in a task.wait_until() expression shows the call, then the expression."""
-    msg = await wait_until_error(pyscript, caplog, 'task.wait_until(state_trigger="z +")', SyntaxError)
+    msg = await wait_until_error(pyscript, caplog, 'task.wait_until(state_trigger("z +"))', SyntaxError)
     assert (
         """hello.py", line 5, in func1
-    task.wait_until(state_trigger="z +")
-    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+    task.wait_until(state_trigger("z +"))
+                    ~~~~~~~~~~~~~^^^^^^^
 """
     ) in msg
     assert (
@@ -363,7 +363,7 @@ async def test_wait_until_expression_in_module(pyscript, caplog):
         "modules/checks.py",
         """
 def wait():
-    task.wait_until(state_trigger="z +")
+    task.wait_until(state_trigger("z +"))
 """,
     )
     await pyscript.start("""
@@ -387,10 +387,24 @@ async def test_wait_until_argument_error(pyscript, caplog):
     assert (
         """line 5, in func1
     task.wait_until(state_trigger="pyscript.a", state_hold=-1)
-    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-TypeError: @state_trigger: not a valid value at 'state_hold'
+                                                ^^^^^^^^^^^^^
+TypeError: @state_trigger: not a valid value
 """
     ) in msg
+    assert msg.count("task.wait_until(") == 1
+
+
+@pytest.mark.asyncio
+async def test_wait_until_legacy_argument_error(pyscript, caplog):
+    """With the old positional arguments, an error shows the whole call, not another trigger's argument."""
+    msg = await wait_until_error(
+        pyscript, caplog, 'task.wait_until("pyscript.a", time_trigger=123, timeout=0)', TypeError
+    )
+    assert msg.endswith("""line 5, in func1
+    task.wait_until("pyscript.a", time_trigger=123, timeout=0)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: @time_trigger: expected str at '[0]'
+""")
 
 
 @pytest.mark.asyncio

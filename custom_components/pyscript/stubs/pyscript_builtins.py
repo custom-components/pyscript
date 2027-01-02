@@ -11,6 +11,7 @@ from asyncio import Task
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Literal, TypeVar, overload
+from warnings import deprecated
 
 from homeassistant.core import HomeAssistant
 
@@ -82,6 +83,29 @@ class _service:
 service = _service()
 
 
+class _Trigger:
+    """A trigger made by ``state_trigger()``, ``time_trigger()``, ``event_trigger()``, ``mqtt_trigger()`` or ``webhook_trigger()``.
+
+    Use it as a function decorator, or wait on it with ``wait_until()`` or ``task.wait_until()``.
+    """
+
+    def __call__(self, func: _F, /) -> _F:
+        """Decorate a function, as in ``@state_trigger(...)`` written directly.
+
+        A trigger kept in a variable, or a trigger name under another name, can't be used as a
+        decorator: that raises ``TypeError``.
+        """
+        ...
+
+    def wait_until(self, timeout: int | float | None = None) -> dict[str, Any]:
+        """Block until the trigger fires or a timeout occurs, like ``task.wait_until(trigger, timeout=timeout)``.
+
+        Args:
+            timeout: Seconds to wait before returning ``trigger_type="timeout"``.
+        """
+        ...
+
+
 def state_trigger(
     *str_expr: str | list[str] | set[str],
     state_hold: int | float | None = None,
@@ -89,14 +113,14 @@ def state_trigger(
     state_check_now: bool = False,
     kwargs: dict | None = None,
     watch: list[str] | set[str] | None = None,
-) -> Callable[..., Any]:
+) -> _Trigger:
     """Trigger when any provided state expression evaluates truthy.
 
     Args:
         str_expr: One or more state expressions (strings, lists, or sets) that are ORed together.
         state_hold: Seconds the expression must stay true before firing; cancelled if it reverts.
         state_hold_false: Seconds the expression must stay false before another trigger; ``0`` enforces edges.
-        state_check_now: Evaluate at registration time and fire immediately if the expression is true.
+        state_check_now: Evaluate at registration time and fire immediately if the expression is true; defaults to ``True`` in ``task.wait_until()``.
         kwargs: Extra keywords injected into each call in addition to the standard trigger context.
         watch: Explicit entities or attributes to monitor when autodetection from the expression is insufficient.
 
@@ -114,7 +138,15 @@ def state_active(str_expr: str, /) -> Callable[..., Any]:
     ...
 
 
-def time_trigger(*time_spec: str, kwargs: dict | None = None) -> Callable[..., Any]:
+@overload
+def time_trigger[F: Callable[..., Any]](func: F, /) -> F: ...
+
+
+@overload
+def time_trigger(*time_spec: str, kwargs: dict | None = None) -> _Trigger: ...
+
+
+def time_trigger(*time_spec: Any, kwargs: dict | None = None) -> Any:
     """Schedule the function using time specifications.
 
     Args:
@@ -137,7 +169,7 @@ def task_unique(name: str, /, *, kill_me: bool = False) -> Callable[..., Any]:
 
 def event_trigger(
     event_type: str, str_expr: str | None = None, /, *, kwargs: dict | None = None
-) -> Callable[..., Any]:
+) -> _Trigger:
     """Trigger when a Home Assistant event matches the criteria.
 
     Args:
@@ -166,7 +198,7 @@ def time_active(
 
 def mqtt_trigger(
     topic: str, str_expr: str | None = None, /, *, encoding: str = "utf-8", kwargs: dict | None = None
-) -> Callable[..., Any]:
+) -> _Trigger:
     """Trigger when a subscribed MQTT message matches the specification.
 
     Args:
@@ -186,7 +218,7 @@ def webhook_trigger(
     local_only: bool = True,
     methods: set[WebhookMethod] | list[WebhookMethod] = {"POST", "PUT"},
     kwargs: dict | None = None,
-) -> Callable[..., Any]:
+) -> _Trigger:
     """Trigger when a request is made to a webhook endpoint.
 
     Args:
@@ -570,7 +602,13 @@ class task:
         """
         ...
 
+    @overload
     @staticmethod
+    def wait_until(*triggers: _Trigger, timeout: int | float | None = None) -> dict[str, Any]: ...
+
+    @overload
+    @staticmethod
+    @deprecated('pass triggers instead, e.g. task.wait_until(state_trigger("expr"), timeout=5)')
     def wait_until(
         *,
         state_trigger: str | list[str] | None = None,
@@ -586,7 +624,7 @@ class task:
         state_hold: int | float | None = None,
         state_hold_false: int | float | None = None,
     ) -> dict[str, Any]:
-        """Block until any supplied trigger fires or a timeout occurs.
+        """Block until any supplied trigger fires or a timeout occurs (the older keyword form).
 
         Args:
             state_trigger: State expressions matching ``@state_trigger`` semantics.
@@ -601,6 +639,27 @@ class task:
             state_check_now: Evaluate state expressions immediately when ``True``.
             state_hold: Seconds a state expression must remain true before returning.
             state_hold_false: Seconds a state expression must remain false before it can trigger again.
+
+        Returns:
+            dict[str, Any]: Trigger context mirroring decorator kwargs and always including ``trigger_type``.
+        """
+        ...
+
+    @staticmethod
+    def wait_until(*triggers: Any, **kwargs: Any) -> dict[str, Any]:
+        """Block until any supplied trigger fires or a timeout occurs.
+
+        ``task.wait_until(state_trigger("expr"), time_trigger("once(...)"), timeout=5)``
+        takes the triggers made by ``state_trigger()``, ``time_trigger()``,
+        ``event_trigger()``, ``mqtt_trigger()`` and ``webhook_trigger()``, with
+        the same arguments as the decorators.
+
+        The older form, ``task.wait_until(state_trigger="expr", timeout=5)``, which takes the
+        triggers as keyword arguments, still works.
+
+        Args:
+            triggers: Triggers to wait for.
+            timeout: Seconds to wait before returning ``trigger_type="timeout"``.
 
         Returns:
             dict[str, Any]: Trigger context mirroring decorator kwargs and always including ``trigger_type``.

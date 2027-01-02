@@ -107,7 +107,7 @@ def func0(var_name=None, value=None):
 
     seq_num += 1
     pyscript.done = [seq_num, var_name]
-    result = task.wait_until(state_trigger=["pyscript.f0var2"])
+    result = task.wait_until(state_trigger("pyscript.f0var2"))
     seq_num += 1
     result["context"] = {"user_id": result["context"].user_id, "parent_id": result["context"].parent_id, "id": "1234"}
     pyscript.done = [seq_num, var_name, result]
@@ -134,7 +134,7 @@ def func2(var_name=None, value=None):
     log.info(f"func2 var = {var_name}, value = {value}")
     task.unique("func2")
     while 1:
-        task.wait_until(state_trigger=["pyscript.f2var1 == '2'", "pyscript.no_such_var == '5'", "pyscript.no_such_var2"])
+        task.wait_until(state_trigger("pyscript.f2var1 == '2'", "pyscript.no_such_var == '5'", "pyscript.no_such_var2"))
         pyscript.f2var1 = 0
         pyscript.done = [mySeqNum, var_name]
 
@@ -154,7 +154,7 @@ def func4():
 
     seq_num += 1
     pyscript.done = [seq_num, "pyscript.f4var1"]
-    res = task.wait_until(state_trigger=["False", "False", "pyscript.f4var2 == '1'"])
+    res = task.wait_until(state_trigger("False", "False", "pyscript.f4var2 == '1'"))
     pyscript.done = [seq_num, "pyscript.f4var2"]
 
 @state_trigger("pyscript.f5var1 == '1'")
@@ -164,7 +164,7 @@ def func5():
 
     seq_num += 1
     pyscript.done = [seq_num, "pyscript.f5var1"]
-    res = task.wait_until(state_trigger="pyscript.f5var2 == '1'")
+    res = task.wait_until(state_trigger("pyscript.f5var2 == '1'"))
     pyscript.done = [seq_num, "pyscript.f5var2"]
 
 
@@ -324,7 +324,7 @@ def demo():
     task.unique("demo")
     runs += 1
     pyscript.done = ["running", loads, runs]
-    task.wait_until(event_trigger="demo_stop")
+    task.wait_until(event_trigger("demo_stop"))
 """
     script = "/some/config/dir/pyscripts/hello.py"
     mtime = [1000]

@@ -66,7 +66,7 @@ log.info(f"task3() results = {[t3a.result(), t3b.result()]}, len(done) = {len(do
 # check that we can do a done callback
 #
 def task4(arg):
-    task.wait_until(state_trigger="pyscript.var4 == '1'")
+    task.wait_until(state_trigger("pyscript.var4 == '1'"))
     return 2 * arg
 
 def callback4a(arg):
