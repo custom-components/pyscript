@@ -6,9 +6,11 @@ from datetime import datetime as dt
 import hashlib
 import hmac
 import json
+import logging
 import re
 from unittest.mock import patch
 import uuid
+import weakref
 
 from mock_open import MockOpen
 import pytest
@@ -18,7 +20,13 @@ from custom_components.pyscript.const import DOMAIN, FOLDER
 from custom_components.pyscript.eval import EvalExceptionFormatter
 from custom_components.pyscript.function import Function
 from custom_components.pyscript.global_ctx import GlobalContext, GlobalContextMgr
-from custom_components.pyscript.jupyter_kernel import DEFAULT_BIND_ADDRESS, JupyterAstEval, Kernel, ZmqSocket
+from custom_components.pyscript.jupyter_kernel import (
+    DEFAULT_BIND_ADDRESS,
+    JupyterAstEval,
+    Kernel,
+    KernelLogHandler,
+    ZmqSocket,
+)
 from custom_components.pyscript.source import Source
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
 from homeassistant.setup import async_setup_component
@@ -637,6 +645,18 @@ async def test_jupyter_kernel_stdout(hass, caplog, socket_enabled):
     assert stdout_msg["content"]["text"] == "hello\n"
 
     await shutdown(sock)
+
+
+def test_jupyter_log_handler_releases_record():
+    """The log handler sends the message and doesn't keep the record."""
+    queue = asyncio.Queue()
+    handler = KernelLogHandler(queue)
+    record = logging.makeLogRecord({"msg": "hello"})
+    record_ref = weakref.ref(record)
+    handler.handle(record)
+    assert queue.get_nowait() == ["stdout", "hello"]
+    del record
+    assert record_ref() is None
 
 
 @pytest.mark.asyncio

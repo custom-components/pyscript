@@ -14,7 +14,6 @@ import hashlib
 import hmac
 import json
 import logging
-import logging.handlers
 import re
 from struct import pack, unpack
 import traceback
@@ -54,19 +53,16 @@ def str_to_bytes(string):
     return string.encode("utf-8")
 
 
-class KernelBufferingHandler(logging.handlers.BufferingHandler):
-    """Memory-based handler for logging; send via stdout queue."""
+class KernelLogHandler(logging.Handler):
+    """Logging handler that sends messages via the stdout queue."""
 
     def __init__(self, housekeep_q):
-        """Initialize KernelBufferingHandler instance."""
-        super().__init__(0)
+        """Initialize KernelLogHandler instance."""
+        super().__init__()
         self.housekeep_q = housekeep_q
 
-    def flush(self):
-        """Flush is a no-op."""
-
-    def shouldFlush(self, record):
-        """Write the buffer to the housekeeping queue."""
+    def emit(self, record):
+        """Write the message to the housekeeping queue."""
         try:
             self.housekeep_q.put_nowait(["stdout", self.format(record)])
         except asyncio.QueueFull:
@@ -263,7 +259,7 @@ class Kernel:
         # we create a logging handler so that output from the log functions
         # gets delivered back to Jupyter as stdout
         #
-        self.console = KernelBufferingHandler(self.housekeep_q)
+        self.console = KernelLogHandler(self.housekeep_q)
         self.console.setLevel(logging.DEBUG)
         # set a format which is just the message
         formatter = logging.Formatter("%(message)s")
