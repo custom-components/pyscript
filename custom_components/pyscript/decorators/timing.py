@@ -28,6 +28,9 @@ _LOGGER = logging.getLogger(__name__)
 # a date that omits the year, at the start of a datetime, eg: "12/24 18:00"
 YEARLESS_DATE_RE = re.compile(r"(\d+)[-/](\d+)(?![-/\d])")
 
+# a datetime with a date, now, today or tomorrow, so it isn't daily or weekly
+DATE_RE = re.compile(r"\d+[-/]|now|today|tomorrow", re.IGNORECASE)
+
 
 def dt_now():
     """Return current time."""
@@ -206,6 +209,24 @@ class TrigTime:
         return now, fixed_date
 
     @classmethod
+    async def last_time(cls, date_time_str, now, startup_time):
+        """Return the last time so far of a daily or weekly datetime."""
+        # Go back day by day until there's one that isn't after now. Start with tomorrow, since its
+        # "sunrise - 6h" can be today. Near the poles, the last sunrise can be months ago.
+        for days_ago in range(-1, 366):
+            day = now - dt.timedelta(days=days_ago)
+            try:
+                this_t, _ = await cls.parse_date_time(
+                    date_time_str, 0, day, startup_time, missing_sun_raises=True
+                )
+            except ValueError:
+                # a day without a sunrise or sunset
+                continue
+            if this_t <= now:
+                return this_t
+        return dt.datetime.min
+
+    @classmethod
     async def timer_active_check(cls, time_spec, now, startup_time):
         """Check if the given time matches the time specification."""
         results = {"+": [], "-": []}
@@ -233,13 +254,22 @@ class TrigTime:
                     _LOGGER.error("Invalid range expression: %s", exc)
                     return False
 
-                start, _ = await cls.parse_date_time(dt_start.strip(), 0, now, startup_time)
-                end, _ = await cls.parse_date_time(dt_end.strip(), 0, start, startup_time)
+                dt_start, dt_end = dt_start.strip(), dt_end.strip()
+                if DATE_RE.match(dt_start) or DATE_RE.match(dt_end):
+                    start, _ = await cls.parse_date_time(dt_start, 0, now, startup_time)
+                    end, _ = await cls.parse_date_time(dt_end, 0, start, startup_time)
 
-                if start <= end:
-                    this_match = start <= now <= end
-                else:  # Over midnight
-                    this_match = now >= start or now <= end
+                    if start <= end:
+                        this_match = start <= now <= end
+                    else:  # Over midnight
+                        this_match = now >= start or now <= end
+                else:
+                    # Daily or weekly: active if it has started since the last end. The end itself
+                    # is still in the range, so this looks for the last end before now.
+                    just_before = now - dt.timedelta(microseconds=1)
+                    last_start = await cls.last_time(dt_start, now, startup_time)
+                    last_end = await cls.last_time(dt_end, just_before, startup_time)
+                    this_match = last_start > last_end
             else:
                 _LOGGER.error("Invalid time_active expression: %s", active_str)
                 return False

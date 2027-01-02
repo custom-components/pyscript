@@ -185,6 +185,31 @@ async def test_parse_date_time_day_names(hass, caplog):
         ("range(sunrise + 20m, sunset)", dt(2019, 9, 2, 6, 58, 50, 0), True),
         ("range(sunrise, sunset + 1m)", dt(2019, 11, 4, 17, 6, 36, 0), True),
         ("range(sunrise, sunset + 1m)", dt(2019, 11, 4, 17, 6, 38, 0), False),
+        ("range(10:00, 10:00)", dt(2019, 9, 3, 10, 0, 0, 0), True),
+        ("range(10:00, 10:00)", dt(2019, 9, 3, 10, 0, 0, 1), False),
+        ("range(12/20, 1/5)", dt(2019, 12, 25, 12, 0, 0, 0), True),
+        ("range(12/20, 1/5)", dt(2020, 1, 4, 12, 0, 0, 0), True),
+        ("range(12/20, 1/5)", dt(2020, 2, 1, 12, 0, 0, 0), False),
+        ("range(12/25 8:00, 20:00)", dt(2019, 12, 25, 12, 0, 0, 0), True),
+        ("range(12/25 8:00, 20:00)", dt(2019, 9, 3, 12, 0, 0, 0), False),
+        # a weekday range lasts until the first end after the start, including the nights
+        ("range(mon 8:00, fri 17:00)", dt(2019, 9, 2, 7, 59, 59, 999999), False),
+        ("range(mon 8:00, fri 17:00)", dt(2019, 9, 2, 8, 0, 0, 0), True),
+        ("range(mon 8:00, fri 17:00)", dt(2019, 9, 4, 3, 0, 0, 0), True),
+        ("range(mon 8:00, fri 17:00)", dt(2019, 9, 6, 17, 0, 0, 0), True),
+        ("range(mon 8:00, fri 17:00)", dt(2019, 9, 6, 17, 0, 0, 1), False),
+        ("range(fri 22:00, 4:00)", dt(2019, 9, 7, 4, 0, 0, 0), True),
+        ("range(fri 22:00, 4:00)", dt(2019, 9, 7, 4, 0, 0, 1), False),
+        ("range(fri 22:00, 4:00)", dt(2019, 9, 11, 4, 0, 0, 0), False),
+        ("range(mon 8:00, mon 8:00 + 6d)", dt(2019, 9, 8, 8, 0, 0, 0), True),
+        ("range(mon 8:00, mon 8:00 + 6d)", dt(2019, 9, 8, 8, 0, 0, 1), False),
+        # an offset can move the start or the end to another day
+        ("range(sunset + 5h, sunrise)", dt(2019, 9, 2, 0, 37, 22, 0), False),
+        ("range(sunset + 5h, sunrise)", dt(2019, 9, 2, 0, 37, 24, 0), True),
+        ("range(sunset, sunset + 5h)", dt(2019, 9, 2, 0, 37, 22, 0), True),
+        ("range(sunset, sunset + 5h)", dt(2019, 9, 2, 0, 37, 24, 0), False),
+        ("range(sunrise - 7h, sunrise)", dt(2019, 9, 2, 12, 0, 0, 0), False),
+        ("range(sunrise - 7h, sunrise)", dt(2019, 9, 2, 23, 45, 0, 0), True),
         ("cron(* * * * *)", dt(2019, 9, 3, 6, 0, 0, 0), True),
         ("cron(* * * 9 *)", dt(2019, 9, 3, 6, 0, 0, 0), True),
         ("cron(* * 3 9 *)", dt(2019, 9, 3, 6, 0, 0, 0), True),
@@ -215,6 +240,37 @@ async def test_timer_active_check(hass, spec, now, expected):
     # print(f"calling timer_active_check({spec}, {now}, {startup_time})")
     out = await TrigTime.timer_active_check(spec, now, startup_time)
     assert out == expected
+    await Function.waiter_sync()
+    await Function.waiter_stop()
+    await Function.reaper_stop()
+
+
+@pytest.mark.parametrize(
+    "spec, now, expected",
+    [
+        # the sun is down from sunset on Oct 18 until sunrise on Feb 24
+        ("range(sunset, sunrise)", dt(2019, 10, 18, 9, 0, 0, 0), True),
+        ("range(sunset, sunrise)", dt(2019, 10, 18, 12, 0, 0, 0), False),
+        ("range(sunset, sunrise)", dt(2019, 12, 21, 12, 0, 0, 0), True),
+        ("range(sunset, sunrise)", dt(2020, 2, 24, 9, 0, 0, 0), True),
+        ("range(sunrise, sunset)", dt(2019, 12, 21, 12, 0, 0, 0), False),
+        # it's up from sunrise on Apr 13 until sunset on Aug 30
+        ("range(sunset, sunrise)", dt(2019, 6, 21, 0, 0, 0, 0), False),
+        ("range(sunrise, sunset)", dt(2019, 6, 21, 0, 0, 0, 0), True),
+    ],
+    ids=lambda x: x if not isinstance(x, (dt, list)) else str(x),
+)
+@pytest.mark.asyncio
+async def test_timer_active_check_without_sun(hass, spec, now, expected):
+    """Test ranges at a latitude where the sun doesn't rise or set for months."""
+    hass.config.latitude = 80
+    hass.config.longitude = -122
+    hass.config.elevation = 0
+    hass.config.time_zone = "America/Los_Angeles"
+
+    Function.init(hass)
+    TrigTime.init(hass)
+    assert await TrigTime.timer_active_check(spec, now, now) == expected
     await Function.waiter_sync()
     await Function.waiter_stop()
     await Function.reaper_stop()
