@@ -1230,11 +1230,13 @@ Each string specification ``time_spec`` can take two forms:
   daily or weekly range starts at each ``datetime_start`` and lasts until the next matching
   ``datetime_end``. For example, ``range(sunset - 20min, sunrise + 15min)`` lasts from 20 minutes
   before sunset until 15 minutes after the next sunrise, and ``range(mon 8:00, fri 17:00)`` from
-  Monday at 8:00 until Friday at 17:00, including the nights. To include only 8:00 to 17:00 on each
-  of those days, add a second decorator, ``@time_active("range(8:00, 17:00)")``. A range of dates
-  without a year can go past the end of the year, like ``range(12/20, 1/5)``. (Note: at latitudes
-  beyond the polar circles, there are days without a sunrise or sunset. There,
-  ``range(sunset, sunrise)`` can last for weeks, until the next sunrise.)
+  Monday at 8:00 until Friday at 17:00, including the nights. For 8:00 to 17:00 on each of those
+  days, use two decorators, ``@time_active("range(mon, sat)")`` for the days and
+  ``@time_active("range(8:00, 17:00)")`` for the hours. A day or date without a time means 0:00, so
+  ``range(mon, fri)`` would end when Friday starts. A range of dates without a year can go past the
+  end of the year, like ``range(12/20, 1/5)``. (Note: at latitudes beyond the polar circles, there
+  are days without a sunrise or sunset. There, ``range(sunset, sunrise)`` can last for weeks, until
+  the next sunrise.)
 - ``"cron(min hr dom mon dow)"`` is satisfied if the current time matches
   the range specified by the ``cron`` parameters. For example, if ``hr`` is ``6-10`` that means
   hours between 6 and 10 inclusive. If additionally ``min`` is ``*`` (i.e., any), then that would
