@@ -2917,7 +2917,7 @@ class AstEval:
             if logger.isEnabledFor(logging.ERROR):
                 fmt = EvalExceptionFormatter(exc)
                 lines = fmt.format()
-                message = f"{self.name}: {lines[-1]}"
+                message = f"{self.name}: {fmt.format_exception_only()[0]}"
                 frame = fmt.file_frame or traceback.FrameSummary(self.source.root.name, None, "")
                 # HA's log page keeps line breaks only in exc_text, and groups errors by the record's location
                 exc_info = (type(exc), exc, None)
@@ -3085,13 +3085,15 @@ class EvalExceptionFormatter:
             result.append(self.chained_msg)
 
         result.extend(self.stack.format())
-        if isinstance(self.exc, SyntaxError):
-            format_exc = [f"{type(self.exc).__name__}: {self.exc.msg}\n"]
-        else:
-            format_exc = traceback.format_exception_only(self.exc)
-        result.extend(format_exc)
+        result.extend(self.format_exception_only())
 
         return result
+
+    def format_exception_only(self) -> list[str]:
+        """Return the exception line, then its notes."""
+        if isinstance(self.exc, SyntaxError):
+            return [f"{type(self.exc).__name__}: {self.exc.msg}\n"]
+        return traceback.format_exception_only(self.exc)
 
     def _build_stack(self, current_tb: TracebackType | None) -> None:
         """Build stack summary from traceback frames."""
