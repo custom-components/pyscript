@@ -305,12 +305,18 @@ class TrigTime:
                 this_t, fixed_date = await cls.next_yearly(date_time_str, after, startup_time), True
             else:
                 this_t, fixed_date = await cls.parse_date_time(date_time_str, 0, after, startup_time)
-                day_offset = (after - this_t).days + 1
-                if day_offset != 0 and this_t != startup_time:
+                if this_t != startup_time:
                     #
-                    # Try a day offset (won't make a difference if spec has full date)
+                    # Estimate which day has the next time, counted from today (-1 is yesterday). Sunrise
+                    # and sunset aren't exactly 24 hours apart, so that can be a day off. Check the day
+                    # before and after it too, and use the first time that's after (won't make a
+                    # difference if spec has a date or weekday).
                     #
-                    this_t, _ = await cls.parse_date_time(date_time_str, day_offset, after, startup_time)
+                    day = (after - this_t).days + 1
+                    for day_offset in (day - 1, day, day + 1):
+                        this_t, _ = await cls.parse_date_time(date_time_str, day_offset, after, startup_time)
+                        if this_t > after:
+                            break
             if this_t is None or after == this_t == startup_time:
                 return this_t
             if this_t <= after:
@@ -367,12 +373,18 @@ class TrigTime:
                     next_time_adj = now + delta
 
             elif len(match1) == 3:
+                #
+                # once(...): match1[1] is the date and time in the parentheses
+                #
                 this_t = await cls.next_once(match1[1].strip(), now, startup_time)
                 if this_t is not None and (next_time is None or this_t < next_time):
                     next_time = this_t
                     next_time_adj = now + cls.time_between(now, this_t)
 
             elif len(match2) == 5:
+                #
+                # period(...): match2[1], [2] and [3] are the start, the interval and the optional end
+                #
                 start_str, period_str = match2[1].strip(), match2[2].strip()
                 start, fixed_date_start = await cls.parse_date_time(start_str, 0, now, startup_time)
                 period = parse_time_offset(period_str)

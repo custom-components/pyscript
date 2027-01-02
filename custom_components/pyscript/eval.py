@@ -2913,9 +2913,19 @@ class AstEval:
     def log_exception(self, exc: Exception) -> None:
         """Log eval exception."""
         try:
-            fmt = EvalExceptionFormatter(exc)
-            msg = "\n" + "".join(fmt.format())
-            self.get_logger().error(msg)
+            logger = self.get_logger()
+            if logger.isEnabledFor(logging.ERROR):
+                fmt = EvalExceptionFormatter(exc)
+                lines = fmt.format()
+                message = f"{self.name}: {fmt.format_exception_only()[0]}"
+                frame = fmt.file_frame or traceback.FrameSummary(self.source.root.name, None, "")
+                # HA's log page keeps line breaks only in exc_text, and groups errors by the record's location
+                exc_info = (type(exc), exc, None)
+                record = logger.makeRecord(
+                    logger.name, logging.ERROR, frame.filename, frame.lineno or 0, message, (), exc_info
+                )
+                record.exc_text = "".join(lines)
+                logger.handle(record)
 
             if _LOGGER.isEnabledFor(logging.DEBUG):
                 msg = "\n" + "".join(traceback.format_tb(exc.__traceback__))
@@ -3034,6 +3044,8 @@ class EvalExceptionFormatter:
         self._last_source: Source | None = None
         # the frames of the stack up to the last script frame
         self.script_frames = 0
+        # the last frame of a file or a notebook cell, not of an expression or eval() code
+        self.file_frame: traceback.FrameSummary | None = None
         self.lineno: int = 1
         self.col_offset: int = 0
         self.end_col_offset: int = 0
@@ -3073,13 +3085,15 @@ class EvalExceptionFormatter:
             result.append(self.chained_msg)
 
         result.extend(self.stack.format())
-        if isinstance(self.exc, SyntaxError):
-            format_exc = [f"{type(self.exc).__name__}: {self.exc.msg}\n"]
-        else:
-            format_exc = traceback.format_exception_only(self.exc)
-        result.extend(format_exc)
+        result.extend(self.format_exception_only())
 
         return result
+
+    def format_exception_only(self) -> list[str]:
+        """Return the exception line, then its notes."""
+        if isinstance(self.exc, SyntaxError):
+            return [f"{type(self.exc).__name__}: {self.exc.msg}\n"]
+        return traceback.format_exception_only(self.exc)
 
     def _build_stack(self, current_tb: TracebackType | None) -> None:
         """Build stack summary from traceback frames."""
@@ -3189,6 +3203,9 @@ class EvalExceptionFormatter:
             end_lineno=self.lineno,
             end_colno=self.end_col_offset,
         )
+
+        if source.root is source:
+            self.file_frame = new_frame
 
         # Nested eval/exec calls can share a filename and name but have distinct sources.
         if (

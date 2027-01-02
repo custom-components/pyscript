@@ -313,7 +313,7 @@ def func1():
 """)
     await pyscript.wait_exception(error)
     await pyscript.wait_done(1)
-    msg = next(rec.getMessage() for rec in caplog.records if call in rec.getMessage())
+    msg = next(rec.exc_text for rec in caplog.records if call in (rec.exc_text or ""))
     assert "decorator.py" not in msg and "decorator_abc.py" not in msg
     return msg
 
@@ -375,8 +375,7 @@ def run():
 """)
     exc = await pyscript.wait_exception(SyntaxError)
     assert exc.filename == "state_trigger"
-    msg = next(msg for msg in caplog.messages if "SyntaxError" in msg)
-    assert 'modules/checks.py [state_trigger]", line 1' in msg
+    assert 'modules/checks.py [state_trigger]", line 1' in caplog.text
 
 
 @pytest.mark.asyncio
@@ -404,7 +403,7 @@ def func1():
     1 / 0
 """)
     await pyscript.wait_exception(ZeroDivisionError)
-    msg = next(rec.getMessage() for rec in caplog.records if "ZeroDivisionError" in rec.getMessage())
+    msg = caplog.text[caplog.text.index("hello.py:5 file.hello: ZeroDivisionError: division by zero\n") :]
     assert msg.splitlines()[1].endswith('hello.py", line 3, in func1')
     assert '@time_trigger("startup")' in msg
     assert "@event_trigger" not in msg
@@ -755,9 +754,10 @@ def run():
 """)
     pyscript.hass.bus.async_fire("check", {"value": 1})
     await pyscript.wait_exception(ZeroDivisionError)
-    msg = next(msg for msg in caplog.messages if "ZeroDivisionError" in msg)
-    assert 'modules/checks.py", line 3, in run' in msg
-    assert 'modules/checks.py [@event_trigger()]", line 1' in msg
+    assert 'modules/checks.py", line 3, in run' in caplog.text
+    assert 'modules/checks.py [@event_trigger()]", line 1' in caplog.text
+    # the record is at the decorator: Home Assistant would merge errors of different expressions at line 1
+    assert "checks.py:3 file.hello: ZeroDivisionError: division by zero" in caplog.text
 
 
 @pytest.mark.asyncio

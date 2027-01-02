@@ -220,7 +220,7 @@ def on_start():
     ~~~^~~~~~~
 ZeroDivisionError: division by zero
 """
-    assert expected in caplog.messages
+    assert expected in caplog.text
 
 
 async def test_eval_state_value_traceback(hass, pyscript):
@@ -238,7 +238,7 @@ async def test_eval_bad_list_traceback(pyscript):
     assert [frame.line for frame in EvalExceptionFormatter(exc).stack] == ["eval([1])"]
 
 
-async def test_decorator_without_origin_traceback(pyscript):
+async def test_decorator_without_origin_traceback(pyscript, caplog):
     """A decorator not created from source gets no frame, and its error is shown as it is."""
     await pyscript.start("pass")
     ast_ctx = AstEval(GlobalContextMgr.get("file.hello"), Source("hello.py", "@time_trigger('startup')\n"))
@@ -247,3 +247,7 @@ async def test_decorator_without_origin_traceback(pyscript):
         ast_ctx.raise_at(node, RuntimeError("start failed"), None, "func1")
 
     assert "".join(EvalExceptionFormatter(exc_info.value).format()) == "RuntimeError: start failed\n"
+
+    ast_ctx.log_exception(exc_info.value)
+    await pyscript.wait_exception(RuntimeError)
+    assert "hello.py:0 file.hello: RuntimeError: start failed" in caplog.text
