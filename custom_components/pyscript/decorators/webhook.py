@@ -98,7 +98,15 @@ class WebhookTriggerDecorator(_WebhookDecoratorBase, WaitUntilDecorator):
 
     @staticmethod
     async def _handler(_hass: HomeAssistant, webhook_id: str, request: Request) -> None:
-        func_args = await WebhookTriggerDecorator._build_func_args(webhook_id, request)
+        try:
+            func_args = await WebhookTriggerDecorator._build_func_args(webhook_id, request)
+        except ValueError:
+            # like @webhook_handler: the webhook id can be secret, so name the functions instead
+            names = sorted(
+                t.dm.name for t in WebhookTriggerDecorator.webhook_id2triggers.get(webhook_id, ())
+            )
+            _LOGGER.warning("webhook_trigger %s received an unparsable request body", ", ".join(names))
+            return
 
         for trigger in WebhookTriggerDecorator.webhook_id2triggers.get(webhook_id, set()).copy():
             trigger_args = func_args.copy()

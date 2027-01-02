@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 
 import pytest
 
@@ -59,6 +60,35 @@ def webhook_no_request(payload):
     for event in running:
         assert event.data["func_args"] == {"trigger_type": "webhook"}
         json_bytes(event.data)
+
+
+@pytest.mark.asyncio
+async def test_webhook_trigger_unparsable_body(pyscript, hass, caplog):
+    """Malformed JSON gives a warning that names the functions, not the webhook id."""
+    await pyscript.start("""
+@webhook_trigger("secret_hook_id")
+def hook_a(payload):
+    pyscript.done = payload
+
+@webhook_trigger("secret_hook_id")
+def hook_b(payload):
+    pyscript.done = payload
+""")
+    response = await webhook.async_handle_webhook(
+        hass,
+        "secret_hook_id",
+        _request(body=b"{not json", headers={"Content-Type": "application/json"}),
+    )
+    await hass.async_block_till_done()
+
+    assert response.status == 200
+    assert pyscript.done.empty()
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert "secret_hook_id" not in caplog.text
+    assert (
+        "webhook_trigger file.hello.hook_a, file.hello.hook_b received an unparsable request body"
+        in caplog.text
+    )
 
 
 @pytest.mark.asyncio
